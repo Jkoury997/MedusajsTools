@@ -5,7 +5,7 @@ import { errorResponse, HttpError } from '@/lib/http';
 import { PickingWave } from '@/lib/entities';
 import { getOrderById, isCashPayment, isMercadoLibreOrder } from '@/lib/medusa';
 import type { Order, Address } from '@/lib/medusa';
-import { isStorePickup, getShippingLabel } from '@/lib/shipping';
+import { getShippingLabel } from '@/lib/shipping';
 import type { WaveLabelData } from '@/lib/wave-label';
 
 interface RouteParams {
@@ -49,19 +49,10 @@ function fullAddress(addr: Address | null): string {
   ].filter(Boolean).join('\n');
 }
 
-/** Destino legible: tienda de retiro o método/transportista + dirección completa. */
-function destination(order: Order): Pick<WaveLabelData, 'destinationKind' | 'destinationName' | 'destinationAddress'> {
+/** Destino legible: método/transportista + dirección completa. */
+function destination(order: Order): Pick<WaveLabelData, 'destinationName' | 'destinationAddress'> {
   const method = order.shipping_methods?.[0];
-  if (isStorePickup(method?.name)) {
-    const store = method?.data?.store;
-    return {
-      destinationKind: 'tienda',
-      destinationName: store?.name || method?.name || 'Tienda',
-      destinationAddress: store?.address || '',
-    };
-  }
   return {
-    destinationKind: 'envio',
     destinationName: getShippingLabel(method?.name) || method?.name || 'Envío',
     destinationAddress: fullAddress(order.shipping_address),
   };
@@ -112,7 +103,6 @@ export async function GET(_req: NextRequest, { params }: RouteParams) {
             orderDisplayId: o.orderDisplayId,
             customerName: 'Sin datos',
             customerPhone: null,
-            destinationKind: 'envio',
             destinationName: 'Envío',
             destinationAddress: '',
             isCash: false,

@@ -1,7 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { medusaRequest, invalidateOrdersCache } from '@/lib/medusa';
-import { getEm } from '@/lib/db';
-import { StoreShipment } from '@/lib/entities';
 import { audit } from '@/lib/audit';
 import { isStorePickup } from '@/lib/shipping';
 import { requireRole } from '@/lib/session';
@@ -11,7 +9,6 @@ import { errorResponse } from '@/lib/http';
 export async function POST(req: NextRequest) {
   try {
     await requireRole('admin', 'ecommerce');
-    const em = await getEm();
     const { orderId, orderDisplayId } = await req.json();
 
     if (!orderId) {
@@ -32,15 +29,13 @@ export async function POST(req: NextRequest) {
     const fulfillmentStatus = order.fulfillment_status || '';
     const shippingMethod = order.shipping_methods?.[0];
 
-    // Verificar si ya fue enviado a tienda (para store pickup)
+    // Retiro en tienda ya no se usa (no hay más tiendas). Los pedidos viejos con
+    // ese método no se despachan: crear el shipment le avisaría a la clienta.
     if (isStorePickup(shippingMethod?.name)) {
-      const existingShipment = await em.findOne(StoreShipment, { orderId });
-      if (existingShipment) {
-        return NextResponse.json(
-          { success: false, error: 'Este pedido ya fue enviado a la tienda' },
-          { status: 400 }
-        );
-      }
+      return NextResponse.json(
+        { success: false, error: 'Retiro en tienda ya no se usa: este pedido no se despacha' },
+        { status: 400 }
+      );
     }
 
     // Fulfillments que aún no se despacharon (con cumplimiento parcial un pedido
@@ -63,37 +58,6 @@ export async function POST(req: NextRequest) {
         { success: false, error: 'No hay fulfillments para enviar' },
         { status: 400 }
       );
-    }
-
-    // Para pedidos de RETIRO EN TIENDA: no llamar a Medusa shipment API
-    // (Medusa trata pickup shipments como delivered automáticamente).
-    // En su lugar, registrar el envío a tienda en MongoDB.
-    if (isStorePickup(shippingMethod?.name)) {
-      const storeData = shippingMethod?.data?.store;
-
-      const shipment = em.create(StoreShipment, {
-        orderId,
-        orderDisplayId: orderDisplayId || 0,
-        storeId: storeData?.id || '',
-        storeName: storeData?.name || shippingMethod?.name || 'Tienda',
-        storeAddress: storeData?.address || '',
-        shippedByName: 'Gestión',
-        shippedAt: new Date(),
-      });
-      await em.persistAndFlush(shipment);
-
-      invalidateOrdersCache();
-
-      audit({
-        action: 'order_ship_store',
-        userName: 'Gestión',
-        orderId,
-        orderDisplayId: orderDisplayId || 0,
-        details: `Pedido #${orderDisplayId || orderId} enviado a tienda ${storeData?.name || ''}`,
-        metadata: { storeName: storeData?.name, storeId: storeData?.id },
-      });
-
-      return NextResponse.json({ success: true });
     }
 
     // Para envíos normales: crear shipment en Medusa. Si hay más de un

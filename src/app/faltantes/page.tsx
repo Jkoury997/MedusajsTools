@@ -32,8 +32,6 @@ interface FaltanteOrder {
   customerName: string;
   customerPhone: string | null;
   shippingMethod: string | null;
-  isStorePickup: boolean;
-  storeName: string | null;
   session: FaltanteSession | null;
 }
 
@@ -208,18 +206,16 @@ export default function FaltantesPage() {
                   <span style={{ fontSize: 15, fontWeight: 800 }}>#{order.displayId}</span>
                   {isWaiting
                     ? <span className="badge b-warn">En espera</span>
-                    : order.isStorePickup
-                      ? <span className="badge b-pink">Retiro en tienda</span>
-                      : order.shippingMethod
-                        ? <span className="badge b-info">{order.shippingMethod}</span>
-                        : null}
+                    : order.shippingMethod
+                      ? <span className="badge b-info">{order.shippingMethod}</span>
+                      : null}
                 </div>
                 <span className="muted" style={{ fontSize: 12 }}>{timeAgo(order.createdAt)}</span>
               </div>
 
               <div style={{ padding: '8px 14px 0' }}>
                 <div className="muted" style={{ fontSize: 12.5, fontWeight: 700 }}>
-                  {order.customerName}{order.isStorePickup && order.storeName ? ` · ${order.storeName}` : ''}
+                  {order.customerName}
                 </div>
               </div>
 

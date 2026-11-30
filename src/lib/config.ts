@@ -79,8 +79,8 @@ export const config = {
    * Fuente de verdad EXACTA (los `so_...` de Medusa son estables), en vez de
    * adivinar por el nombre del método. Ej:
    *   SHIPPING_OPTION_GROUPS={"so_123":"express","so_456":"mercado_libre"}
-   * Grupos válidos: express | mercado_libre | store_pickup | correo |
-   * via_cargo | expreso_cliente | factory_pickup | other.
+   * Grupos válidos: express | mercado_libre | correo | via_cargo |
+   * expreso_cliente | factory_pickup | other.
    * Vacío o un option_id sin mapear → cae al fallback por nombre.
    */
   get shippingOptionGroups(): Record<string, string> {

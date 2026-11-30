@@ -75,7 +75,7 @@ export async function PUT(req: NextRequest, { params }: RouteParams) {
     await requireRole('admin');
     const em = await getEm();
     const { userId } = await params;
-    const { name, pin, active, role, storeId, storeName } = await req.json();
+    const { name, pin, active, role } = await req.json();
 
     const updateData: Record<string, unknown> = {};
 
@@ -112,10 +112,9 @@ export async function PUT(req: NextRequest, { params }: RouteParams) {
     }
 
     if (role !== undefined) {
-      updateData.role = ['store', 'ecommerce', 'picker'].includes(role) ? role : 'picker';
+      // Ya no hay tiendas: solo picker o ecommerce.
+      updateData.role = role === 'ecommerce' ? 'ecommerce' : 'picker';
     }
-    if (storeId !== undefined) updateData.storeId = storeId?.trim() || '';
-    if (storeName !== undefined) updateData.storeName = storeName?.trim() || '';
 
     const user = await em.findOne(User, { id: userId });
 

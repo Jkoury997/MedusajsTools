@@ -25,8 +25,7 @@ export function formatDate(dateString: string | Date): string {
 
 /**
  * Normaliza un teléfono para WhatsApp Argentina (formato 54...).
- * Replica la lógica que estaba duplicada en gestion/page, pedido/[id]/page y
- * StoreLabel.
+ * Replica la lógica que estaba duplicada en gestion/page y pedido/[id]/page.
  */
 export function formatWhatsAppNumber(phone: string): string {
   let cleanNumber = phone.replace(/\D/g, '');

@@ -52,11 +52,6 @@ function LoginForm() {
       icon="🔒"
       title="Pickeo"
       subtitle="Ingresá tu PIN"
-      footer={
-        <a href="/tienda" className="text-sm text-gray-400 hover:text-brand-600 transition-colors">
-          Portal de Tienda →
-        </a>
-      }
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         <PinInput

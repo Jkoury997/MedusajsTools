@@ -8,9 +8,8 @@ interface PickingUser {
   id: string;
   name: string;
   active: boolean;
+  /** 'store' = usuario viejo de tienda (ya no hay tiendas; no puede entrar). */
   role?: 'picker' | 'store' | 'ecommerce';
-  storeId?: string;
-  storeName?: string;
   /** PIN en claro (solo lo devuelve la API a un admin). null = aún no visible. */
   pin?: string | null;
   createdAt: string;
@@ -42,14 +41,7 @@ export default function AdminUsuariosPage() {
   const [name, setName] = useState('');
   const [pin, setPin] = useState('');
   const [active, setActive] = useState(true);
-  const [role, setRole] = useState<'picker' | 'store' | 'ecommerce'>('picker');
-  const [storeId, setStoreId] = useState('');
-  const [storeName, setStoreName] = useState('');
-  const [availableStores, setAvailableStores] = useState<{ id: string; name: string; address: string }[]>([]);
-  const [showNewStore, setShowNewStore] = useState(false);
-  const [newStoreName, setNewStoreName] = useState('');
-  const [newStoreAddress, setNewStoreAddress] = useState('');
-  const [savingStore, setSavingStore] = useState(false);
+  const [role, setRole] = useState<'picker' | 'ecommerce'>('picker');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [success, setSuccess] = useState('');
@@ -63,48 +55,6 @@ export default function AdminUsuariosPage() {
       if (next.has(id)) next.delete(id); else next.add(id);
       return next;
     });
-  }
-
-  const fetchStores = useCallback(async () => {
-    try {
-      const res = await fetch('/api/picking/stores');
-      const data = await res.json();
-      if (data.success) setAvailableStores(data.stores);
-    } catch { /* silent */ }
-  }, []);
-
-  async function handleCreateStore() {
-    if (!newStoreName.trim()) {
-      setError('El nombre de la tienda es requerido');
-      return;
-    }
-    setSavingStore(true);
-    setError('');
-    try {
-      const res = await fetch('/api/picking/stores', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: newStoreName.trim(), address: newStoreAddress.trim() }),
-      });
-      const data = await res.json();
-      if (data.success) {
-        // Seleccionar la tienda recién creada
-        setStoreId(data.store.id);
-        setStoreName(data.store.name);
-        setNewStoreName('');
-        setNewStoreAddress('');
-        setShowNewStore(false);
-        // Refrescar lista
-        await fetchStores();
-        setSuccess('Tienda creada correctamente');
-      } else {
-        setError(data.error || 'Error al crear tienda');
-      }
-    } catch {
-      setError('Error de conexión');
-    } finally {
-      setSavingStore(false);
-    }
   }
 
   const fetchUserStats = useCallback(async (userId: string) => {
@@ -143,8 +93,7 @@ export default function AdminUsuariosPage() {
 
   useEffect(() => {
     fetchUsers();
-    fetchStores();
-  }, [fetchUsers, fetchStores]);
+  }, [fetchUsers]);
 
   function openCreate() {
     setEditingUser(null);
@@ -152,8 +101,6 @@ export default function AdminUsuariosPage() {
     setPin('');
     setActive(true);
     setRole('picker');
-    setStoreId('');
-    setStoreName('');
     setError('');
     setSuccess('');
     setShowForm(true);
@@ -164,9 +111,8 @@ export default function AdminUsuariosPage() {
     setName(user.name);
     setPin('');
     setActive(user.active);
-    setRole(user.role || 'picker');
-    setStoreId(user.storeId || '');
-    setStoreName(user.storeName || '');
+    // Un usuario viejo de tienda se edita como picker (el admin elige el tipo).
+    setRole(user.role === 'ecommerce' ? 'ecommerce' : 'picker');
     setError('');
     setSuccess('');
     setShowForm(true);
@@ -198,10 +144,6 @@ export default function AdminUsuariosPage() {
         // Editar
         const body: Record<string, unknown> = { name: name.trim(), active, role };
         if (pin) body.pin = pin;
-        if (role === 'store') {
-          body.storeId = storeId;
-          body.storeName = storeName;
-        }
 
         const res = await fetch(`/api/picking/users/${editingUser.id}`, {
           method: 'PUT',
@@ -220,10 +162,6 @@ export default function AdminUsuariosPage() {
       } else {
         // Crear
         const body: Record<string, unknown> = { name: name.trim(), pin, role };
-        if (role === 'store') {
-          body.storeId = storeId;
-          body.storeName = storeName;
-        }
 
         const res = await fetch('/api/picking/users', {
           method: 'POST',
@@ -329,14 +267,6 @@ export default function AdminUsuariosPage() {
                   <Button
                     type="button"
                     fullWidth
-                    variant={role === 'store' ? 'success' : 'secondary'}
-                    onClick={() => setRole('store')}
-                  >
-                    Tienda
-                  </Button>
-                  <Button
-                    type="button"
-                    fullWidth
                     variant={role === 'ecommerce' ? 'primary' : 'secondary'}
                     onClick={() => setRole('ecommerce')}
                   >
@@ -349,82 +279,6 @@ export default function AdminUsuariosPage() {
                   </p>
                 )}
               </div>
-
-              {/* Campos de tienda */}
-              {role === 'store' && (
-                <div className="bg-emerald-50 rounded-lg p-3 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <label className="text-xs font-medium text-gray-700">Tienda asignada</label>
-                    <button
-                      type="button"
-                      onClick={() => setShowNewStore(!showNewStore)}
-                      className="text-xs text-emerald-600 hover:text-emerald-700 font-medium flex items-center gap-1"
-                    >
-                      {showNewStore ? (
-                        <>✕ Cancelar</>
-                      ) : (
-                        <>
-                          <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
-                          </svg>
-                          Nueva tienda
-                        </>
-                      )}
-                    </button>
-                  </div>
-
-                  {showNewStore ? (
-                    <div className="space-y-2 bg-white rounded-lg p-3 border border-emerald-200">
-                      <p className="text-xs text-gray-500 font-medium">Crear nueva tienda</p>
-                      <Input
-                        type="text"
-                        value={newStoreName}
-                        onChange={(e) => setNewStoreName(e.target.value)}
-                        placeholder="Nombre de la tienda"
-                      />
-                      <Input
-                        type="text"
-                        value={newStoreAddress}
-                        onChange={(e) => setNewStoreAddress(e.target.value)}
-                        placeholder="Dirección (opcional)"
-                      />
-                      <Button
-                        type="button"
-                        size="sm"
-                        fullWidth
-                        variant="success"
-                        loading={savingStore}
-                        onClick={handleCreateStore}
-                        disabled={savingStore || !newStoreName.trim()}
-                      >
-                        {savingStore ? 'Creando…' : 'Crear y seleccionar'}
-                      </Button>
-                    </div>
-                  ) : (
-                    <>
-                      <select
-                        value={storeId}
-                        onChange={(e) => {
-                          const selected = availableStores.find(s => s.id === e.target.value);
-                          setStoreId(e.target.value);
-                          setStoreName(selected?.name || '');
-                        }}
-                        className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 bg-white"
-                      >
-                        <option value="">Seleccionar tienda...</option>
-                        {availableStores.map(s => (
-                          <option key={s.id} value={s.id}>
-                            {s.name}{s.address ? ` — ${s.address}` : ''}
-                          </option>
-                        ))}
-                      </select>
-                      {availableStores.length === 0 && (
-                        <p className="text-xs text-gray-400 text-center py-1">No hay tiendas. Creá una con el botón &quot;Nueva tienda&quot;.</p>
-                      )}
-                    </>
-                  )}
-                </div>
-              )}
 
               <div>
                 <label className="block text-xs font-medium text-gray-600 mb-1">
@@ -491,7 +345,7 @@ export default function AdminUsuariosPage() {
                     <div className="flex items-center justify-between mb-2">
                       <div className="flex items-center gap-2">
                         <div className={`w-10 h-10 rounded-full flex items-center justify-center text-white font-bold ${
-                          !user.active ? 'bg-gray-400' : user.role === 'store' ? 'bg-emerald-500' : user.role === 'ecommerce' ? 'bg-purple-500' : 'bg-brand-500'
+                          !user.active || user.role === 'store' ? 'bg-gray-400' : user.role === 'ecommerce' ? 'bg-purple-500' : 'bg-brand-500'
                         }`}>
                           {user.role === 'store' ? '🏪' : user.name.charAt(0).toUpperCase()}
                         </div>
@@ -501,8 +355,8 @@ export default function AdminUsuariosPage() {
                             <Badge tone={user.active ? 'success' : 'gray'}>
                               {user.active ? 'Activo' : 'Inactivo'}
                             </Badge>
-                            <Badge tone={user.role === 'store' ? 'success' : user.role === 'ecommerce' ? 'purple' : 'info'}>
-                              {user.role === 'store' ? `Tienda: ${user.storeName || '?'}` : user.role === 'ecommerce' ? 'eCommerce' : 'Picker'}
+                            <Badge tone={user.role === 'store' ? 'gray' : user.role === 'ecommerce' ? 'purple' : 'info'}>
+                              {user.role === 'store' ? 'Tienda (ya no se usa)' : user.role === 'ecommerce' ? 'eCommerce' : 'Picker'}
                             </Badge>
                           </div>
                         </div>

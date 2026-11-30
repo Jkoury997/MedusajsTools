@@ -1,6 +1,6 @@
 /**
  * Helpers del picking por olas (batch). Las olas se arman en el DEPÓSITO CENTRAL
- * sobre el pool de pedidos a preparar (no están atadas a una tienda): se agrupan
+ * sobre el pool de pedidos a preparar: se agrupan
  * hasta 8 pedidos, se recolectan juntos (consolidado por SKU) y se clasifican
  * en la mesa (put-to-wall). Convive con el flujo individual.
  */
@@ -80,13 +80,13 @@ export interface WaveOrderSource {
 /**
  * Grupos de prioridad para armar las olas al inicio del día, de la prioridad
  * MÁS ALTA a la MÁS BAJA. Mercado Libre no es una categoría de envío sino el
- * canal de venta, por eso se evalúa aparte (entre "envío rápido" y "envío a
- * tienda"). El resto mapea 1:1 con las categorías de `shipping.ts`.
+ * canal de venta, por eso se evalúa aparte (después de "envío rápido"). El
+ * resto mapea 1:1 con las categorías de `shipping.ts`, salvo el retiro en
+ * tienda, que ya no se usa (no hay más tiendas) y cae en "el resto".
  */
 export type WaveGroup =
   | 'express'
   | 'mercado_libre'
-  | 'store_pickup'
   | 'correo'
   | 'via_cargo'
   | 'expreso_cliente'
@@ -96,18 +96,16 @@ export type WaveGroup =
 const WAVE_GROUP_ORDER: WaveGroup[] = [
   'express', // 1. envío rápido
   'mercado_libre', // 2. mercado libre
-  'store_pickup', // 3. envío a tienda
-  'correo', // 4. correo argentino
-  'via_cargo', // 5. vía cargo
-  'expreso_cliente', // 6. expreso
-  'factory_pickup', // 7. retiro por fábrica
-  'other', // 8. el resto
+  'correo', // 3. correo argentino
+  'via_cargo', // 4. vía cargo
+  'expreso_cliente', // 5. expreso
+  'factory_pickup', // 6. retiro por fábrica
+  'other', // 7. el resto
 ];
 
 const WAVE_GROUP_LABEL: Record<WaveGroup, string> = {
   express: 'Envío rápido',
   mercado_libre: 'Mercado Libre',
-  store_pickup: 'Envío a tienda',
   correo: 'Correo Argentino',
   via_cargo: 'Vía Cargo',
   expreso_cliente: 'Expreso',
@@ -127,7 +125,6 @@ function isWaveGroup(value: string): value is WaveGroup {
  */
 const CODE_GROUP_DEFAULT: Record<string, WaveGroup> = {
   fast_shipping: 'express',
-  pickup_store: 'store_pickup',
   shipping_address_classic: 'correo',
   correo_pickup: 'correo',
   via_cargo_customer: 'via_cargo',
@@ -169,7 +166,7 @@ export function waveGroup(order: WaveOrderSource): WaveGroup {
   const category: ShippingCategory = classifyShippingName(method?.name);
   if (category === 'express') return 'express';
   if (order.metadata?.sales_channel === 'mercadolibre') return 'mercado_libre';
-  return category as WaveGroup;
+  return isWaveGroup(category) ? category : 'other';
 }
 
 /** Índice de prioridad del grupo (0 = más alta). */
@@ -192,9 +189,8 @@ export function compareWavePriority(a: WaveOrderSource, b: WaveOrderSource): num
 
 /**
  * Trae los pedidos a PREPARAR del depósito central (fulfillment_status
- * not_fulfilled / partially_fulfilled), de todas las tiendas, ordenados por
- * PRIORIDAD de grupo (envío rápido → ML → tienda → correo → vía cargo →
- * expreso → fábrica → el resto) y, dentro de cada grupo, del más antiguo al más
+ * not_fulfilled / partially_fulfilled), ordenados por PRIORIDAD de grupo
+ * (envío rápido → ML → correo → vía cargo → expreso → fábrica → el resto) y, dentro de cada grupo, del más antiguo al más
  * nuevo. El fulfillment se crea al cerrar la ola, así que la ola se arma sobre
  * pedidos todavía sin preparar.
  */

@@ -11,7 +11,6 @@ interface Wave { status: string; stationId: string; }
 const I = {
   box: <><path d="M21 8 12 3 3 8l9 5 9-5z" /><path d="M3 8v8l9 5 9-5V8" /><path d="M12 13v8" /></>,
   truck: <><path d="M10 17h4V5H2v12h3" /><path d="M20 17h2v-3.34a4 4 0 0 0-1.17-2.83L19 9h-5v8h1" /><circle cx="7.5" cy="17.5" r="2.5" /><circle cx="17.5" cy="17.5" r="2.5" /></>,
-  shop: <path d="M3 9 4 4h16l1 5M4 9v11a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V9M3 9h18M9 21v-6h6v6" />,
   repos: <path d="M20 7h-9M14 17H5M17 17a3 3 0 1 0 6 0 3 3 0 0 0-6 0zM7 7a3 3 0 1 0-6 0 3 3 0 0 0 6 0z" />,
   alert: <><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" /><path d="M12 9v4M12 17h.01" /></>,
   chevR: <path d="m9 18 6-6-6-6" />,
@@ -100,11 +99,6 @@ export default function HomeScreen() {
               icon={I.truck} title="Despacho" sub="Por enviar / enviados"
               count={porEnviar === null ? '…' : `${porEnviar} por enviar`}
               onClick={() => router.push('/despacho?tab=por-enviar')}
-            />
-            <FnCard
-              icon={I.shop} title="Tienda" sub="Retiros en sucursal"
-              count="Ver pedidos"
-              onClick={() => router.push('/tienda')}
             />
             <FnCard
               icon={I.repos} title="Reposición" sub="Recibir stock"
