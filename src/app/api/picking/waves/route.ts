@@ -94,10 +94,12 @@ export async function POST(req: NextRequest) {
     const wave = await em.transactional(async (tem) => {
       await tem.execute('select pg_advisory_xact_lock(?)', [WAVE_CREATE_LOCK_KEY]);
 
-      // Que la mesa no tenga otra ola activa en curso.
+      // Que la mesa no tenga otra ola activa en curso. Incluye 'draft': la ola
+      // queda en draft hasta el primer escaneo, y sin esto otro celular podía
+      // abrir una segunda ola en la misma mesa (mismas letras A–H).
       const busy = await tem.findOne(PickingWave, {
         stationId,
-        status: { $in: ['picking', 'sorting'] },
+        status: { $in: ['draft', 'picking', 'sorting'] },
       });
       if (busy) {
         throw new HttpError(409, `La ${stationId} ya tiene una ola en curso (#${busy.displayNumber})`);
