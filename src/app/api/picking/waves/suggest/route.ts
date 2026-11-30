@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { getEm } from '@/lib/db';
 import { requireSession } from '@/lib/session';
 import { errorResponse } from '@/lib/http';
 import {
   getPendingOrders,
+  getOrdersInActiveWaves,
   consolidate,
   waveGroup,
   waveGroupLabel,
@@ -12,9 +14,11 @@ import {
 
 // GET /api/picking/waves/suggest?max=8
 // Propone una ola con los pedidos a preparar más antiguos del depósito central.
+// Excluye los pedidos que ya están en otra ola abierta (otra mesa / otro celular).
 export async function GET(req: NextRequest) {
   try {
     await requireSession();
+    const em = await getEm();
 
     const maxParam = parseInt(req.nextUrl.searchParams.get('max') || '', 10);
     const max = Math.min(
@@ -22,7 +26,11 @@ export async function GET(req: NextRequest) {
       MAX_ORDERS_PER_WAVE
     );
 
-    const pending = await getPendingOrders();
+    const [allPending, taken] = await Promise.all([
+      getPendingOrders(),
+      getOrdersInActiveWaves(em),
+    ]);
+    const pending = allPending.filter((o) => !taken.has(o.id));
     const suggested = pending.slice(0, max);
     const { lines, breakdown } = consolidate(suggested);
 
@@ -48,6 +56,8 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       success: true,
       pendingCount: pending.length,
+      // Pedidos a preparar que no se sugieren porque ya están en otra ola abierta.
+      inOtherWaves: allPending.length - pending.length,
       suggestion: {
         orders,
         lines: lines.sort((a, b) => b.quantityRequired - a.quantityRequired),

@@ -8,7 +8,7 @@ import { getPaidOrders, getShippingOptionCodeMap, getVariantDetails } from './me
 import { classifyShippingName, type ShippingCategory } from './shipping';
 import { config } from './config';
 import type { EntityManager } from '@mikro-orm/postgresql';
-import { PickingWave } from './entities';
+import { PickingWave, type WaveStatus } from './entities';
 
 /** Mesas físicas de clasificación disponibles (put-to-wall). */
 export const STATIONS = ['mesa-1', 'mesa-2'] as const;
@@ -221,6 +221,41 @@ export async function getPendingOrders(): Promise<WaveOrderSource[]> {
 
   return orders as WaveOrderSource[];
 }
+
+/**
+ * Estados en los que una ola todavía TIENE sus pedidos (no se cerró ni se
+ * canceló). Al cerrar la ola se crea el fulfillment y el pedido sale del pool;
+ * al cancelarla, el pedido vuelve a quedar libre.
+ */
+export const ACTIVE_WAVE_STATUSES: WaveStatus[] = ['draft', 'picking', 'sorting', 'ready'];
+
+/**
+ * Pedidos tomados por una ola abierta → número de esa ola.
+ *
+ * El fulfillment recién se crea al CERRAR la ola, así que mientras tanto el
+ * pedido sigue figurando "a preparar" en Medusa. Sin este filtro, otra mesa (u
+ * otro celular) volvía a sugerir los mismos pedidos y podían terminar en dos
+ * olas a la vez.
+ */
+export async function getOrdersInActiveWaves(em: EntityManager): Promise<Map<string, number>> {
+  const waves = await em.find(
+    PickingWave,
+    { status: { $in: ACTIVE_WAVE_STATUSES } },
+    { populate: ['orders'] }
+  );
+  const taken = new Map<string, number>();
+  for (const wave of waves) {
+    for (const o of wave.orders.getItems()) taken.set(o.orderId, wave.displayNumber);
+  }
+  return taken;
+}
+
+/**
+ * Clave del lock de Postgres (pg_advisory_xact_lock) que serializa la creación
+ * de olas: si dos celulares confirman al mismo tiempo, el segundo espera a que
+ * el primero termine y ya ve sus pedidos tomados.
+ */
+export const WAVE_CREATE_LOCK_KEY = 74_201_001;
 
 /** Clave de consolidación: variante > sku > barcode > lineItem. */
 function consolidationKey(item: OrderItemLike): string {

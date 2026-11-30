@@ -12,6 +12,7 @@ import {
 } from '@/lib/entities';
 import {
   getPendingOrders,
+  getOrdersInActiveWaves,
   consolidate,
   compareWavePriority,
   isValidStation,
@@ -19,6 +20,8 @@ import {
   serializeWave,
   LETTERS,
   MAX_ORDERS_PER_WAVE,
+  ACTIVE_WAVE_STATUSES,
+  WAVE_CREATE_LOCK_KEY,
 } from '@/lib/wave';
 
 // GET /api/picking/waves?stationId= - Olas activas del depósito (no cerradas)
@@ -28,7 +31,7 @@ export async function GET(req: NextRequest) {
     const em = await getEm();
 
     const where: Record<string, unknown> = {
-      status: { $in: ['draft', 'picking', 'sorting', 'ready'] },
+      status: { $in: ACTIVE_WAVE_STATUSES },
     };
     const stationId = req.nextUrl.searchParams.get('stationId');
     if (stationId) where.stationId = stationId;
@@ -70,16 +73,8 @@ export async function POST(req: NextRequest) {
       throw new HttpError(400, 'Hay pedidos repetidos en la ola');
     }
 
-    // Que la mesa no tenga otra ola activa en curso.
-    const busy = await em.findOne(PickingWave, {
-      stationId,
-      status: { $in: ['picking', 'sorting'] },
-    });
-    if (busy) {
-      throw new HttpError(409, `La ${stationId} ya tiene una ola en curso (#${busy.displayNumber})`);
-    }
-
-    // Validar que los pedidos estén en el pool a preparar.
+    // Validar que los pedidos estén en el pool a preparar (Medusa: fuera de la
+    // transacción para no tener la conexión tomada durante la llamada HTTP).
     const pending = await getPendingOrders();
     const pendingById = new Map(pending.map((o) => [o.id, o]));
     const selected = orderIds.map((id) => {
@@ -93,50 +88,81 @@ export async function POST(req: NextRequest) {
     const { lines, breakdown } = consolidate(selected);
 
     const actor = session.userId === 'admin' ? null : await em.findOne(User, { id: session.userId });
-    const displayNumber = await nextWaveNumber(em);
 
-    const wave = em.create(PickingWave, {
-      displayNumber,
-      storeId: '',
-      stationId,
-      status: 'draft',
-      createdByUserId: actor?.id,
-      createdByName: actor?.name || 'Depósito',
-    });
+    // Todo lo que mira/toca las olas abiertas va bajo un lock: si dos celulares
+    // confirman a la vez, el segundo espera y ve los pedidos que tomó el primero.
+    const wave = await em.transactional(async (tem) => {
+      await tem.execute('select pg_advisory_xact_lock(?)', [WAVE_CREATE_LOCK_KEY]);
 
-    breakdown.forEach((b, idx) => {
-      const waveOrder = em.create(PickingWaveOrder, {
-        wave,
-        orderId: b.orderId,
-        orderDisplayId: b.orderDisplayId,
-        letter: LETTERS[idx],
-        priority: idx,
-        status: 'pending',
+      // Que la mesa no tenga otra ola activa en curso.
+      const busy = await tem.findOne(PickingWave, {
+        stationId,
+        status: { $in: ['picking', 'sorting'] },
       });
-      for (const item of b.items) {
-        em.create(PickingWaveOrderItem, {
-          waveOrder,
-          lineItemId: item.lineItemId,
-          variantId: item.variantId,
-          sku: item.sku,
-          barcode: item.barcode,
-          quantityRequired: item.quantityRequired,
+      if (busy) {
+        throw new HttpError(409, `La ${stationId} ya tiene una ola en curso (#${busy.displayNumber})`);
+      }
+
+      // Que ningún pedido esté ya en otra ola abierta (de cualquier mesa).
+      const taken = await getOrdersInActiveWaves(tem);
+      const repeated = selected.filter((o) => taken.has(o.id));
+      if (repeated.length > 0) {
+        const detail = repeated
+          .map((o) => `#${o.display_id} (ola #${taken.get(o.id)})`)
+          .join(', ');
+        throw new HttpError(
+          409,
+          `Estos pedidos ya están en otra ola abierta: ${detail}. Volvé a cargar la sugerencia.`
+        );
+      }
+
+      const displayNumber = await nextWaveNumber(tem);
+
+      const created = tem.create(PickingWave, {
+        displayNumber,
+        storeId: '',
+        stationId,
+        status: 'draft',
+        createdByUserId: actor?.id,
+        createdByName: actor?.name || 'Depósito',
+      });
+
+      breakdown.forEach((b, idx) => {
+        const waveOrder = tem.create(PickingWaveOrder, {
+          wave: created,
+          orderId: b.orderId,
+          orderDisplayId: b.orderDisplayId,
+          letter: LETTERS[idx],
+          priority: idx,
+          status: 'pending',
+        });
+        for (const item of b.items) {
+          tem.create(PickingWaveOrderItem, {
+            waveOrder,
+            lineItemId: item.lineItemId,
+            variantId: item.variantId,
+            sku: item.sku,
+            barcode: item.barcode,
+            quantityRequired: item.quantityRequired,
+          });
+        }
+      });
+
+      for (const line of lines) {
+        tem.create(PickingWaveLine, {
+          wave: created,
+          variantId: line.variantId,
+          sku: line.sku,
+          barcode: line.barcode,
+          title: line.title,
+          quantityRequired: line.quantityRequired,
         });
       }
+
+      await tem.flush();
+      return created;
     });
-
-    for (const line of lines) {
-      em.create(PickingWaveLine, {
-        wave,
-        variantId: line.variantId,
-        sku: line.sku,
-        barcode: line.barcode,
-        title: line.title,
-        quantityRequired: line.quantityRequired,
-      });
-    }
-
-    await em.persistAndFlush(wave);
+    const { displayNumber } = wave;
 
     audit({
       action: 'wave_create',
