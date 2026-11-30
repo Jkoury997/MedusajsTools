@@ -18,6 +18,8 @@ export default function NuevaOla() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState<{ displayNumber: number; id: string } | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  // Pedidos a preparar que no se sugieren porque ya están en otra ola abierta.
+  const [inOtherWaves, setInOtherWaves] = useState(0);
 
   useEffect(() => {
     const p = new URLSearchParams(window.location.search).get('mesa');
@@ -27,9 +29,11 @@ export default function NuevaOla() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await api<{ suggestion: { orders: SuggestOrder[]; lines: SuggestLine[] } }>(
-        '/api/picking/waves/suggest'
-      );
+      const data = await api<{
+        inOtherWaves?: number;
+        suggestion: { orders: SuggestOrder[]; lines: SuggestLine[] };
+      }>('/api/picking/waves/suggest');
+      setInOtherWaves(data.inOtherWaves || 0);
       setOrders(data.suggestion.orders);
       setSelected(new Set(data.suggestion.orders.map((o) => o.orderId)));
     } catch (e) {
@@ -86,6 +90,11 @@ export default function NuevaOla() {
       const m = msg.match(/#(\d+)/);
       if (/en curso/i.test(msg)) {
         setBusy({ displayNumber: m ? parseInt(m[1], 10) : 0, id: '' });
+      } else if (/otra ola abierta/i.test(msg)) {
+        // Otro celular tomó alguno de estos pedidos mientras tanto: traer una
+        // sugerencia nueva (sin esos pedidos) y avisar.
+        await load();
+        setError(`${msg.replace(/ Volvé a cargar la sugerencia\.?$/, '')} Te cargamos una sugerencia nueva.`);
       } else {
         setError(msg);
       }
@@ -114,13 +123,24 @@ export default function NuevaOla() {
         </div>
 
         {error && <div className="toast err">{error}</div>}
+        {!loading && inOtherWaves > 0 && (
+          <p className="muted" style={{ margin: 0, fontSize: 12.5 }}>
+            {inOtherWaves === 1
+              ? '1 pedido no aparece porque ya está en otra ola abierta.'
+              : `${inOtherWaves} pedidos no aparecen porque ya están en otras olas abiertas.`}
+          </p>
+        )}
         {loading && <div className="spin" />}
 
         {!loading && orders.length === 0 && (
           <div className="empty">
             <div className="ill"><Icon name="box" style={{ width: 38, height: 38 }} /></div>
             <h4>No hay pedidos pendientes</h4>
-            <p>No quedan pedidos a preparar para armar una ola.</p>
+            <p>
+              {inOtherWaves > 0
+                ? 'Los pedidos a preparar ya están en otras olas abiertas.'
+                : 'No quedan pedidos a preparar para armar una ola.'}
+            </p>
           </div>
         )}
 
