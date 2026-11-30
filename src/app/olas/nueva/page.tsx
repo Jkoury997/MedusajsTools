@@ -111,7 +111,7 @@ export default function NuevaOla() {
 
       <div className="body">
         <p className="muted" style={{ margin: 0, fontSize: 13.5 }}>
-          Te sugerimos esta ola por prioridad de envío (envío rápido, Mercado Libre, tienda…) y, dentro de cada grupo, los más antiguos. Sacá o agregá los que quieras.
+          Te sugerimos esta ola por prioridad de envío (envío rápido, Mercado Libre, correo…) y, dentro de cada grupo, los más antiguos. Sacá o agregá los que quieras.
         </p>
 
         <div className="seg">

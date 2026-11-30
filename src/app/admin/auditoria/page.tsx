@@ -30,7 +30,7 @@ const ACTION_CONFIG: Record<string, { label: string; icon: string; tone: BadgeTo
   order_pack:        { label: 'Empaquetado',         icon: '📦', tone: 'purple' },
   fulfillment_create:{ label: 'Fulfillment creado',  icon: '🚚', tone: 'info' },
   fulfillment_error: { label: 'Error fulfillment',   icon: '⚠',  tone: 'danger' },
-  order_deliver:     { label: 'Entregado tienda',    icon: '🏪', tone: 'success' },
+  order_deliver:     { label: 'Entregado',           icon: '✅', tone: 'success' },
   user_create:       { label: 'Usuario creado',      icon: '👤', tone: 'brand' },
   user_update:       { label: 'Usuario actualizado', icon: '✏',  tone: 'warning' },
   user_delete:       { label: 'Usuario eliminado',   icon: '🗑',  tone: 'danger' },

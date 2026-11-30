@@ -6,7 +6,6 @@ import LogoutButton from '@/components/LogoutButton';
 import { Card, Button, Badge, Alert, Tabs, ConfirmDialog } from '@/components/ui';
 import { formatPrice } from '@/lib/format';
 import { buildWhatsAppUrl } from '@/lib/whatsapp';
-import { printStoreLabel } from '@/lib/store-label';
 
 type TabId = 'por-enviar' | 'enviados';
 
@@ -66,10 +65,7 @@ interface OrderData {
   shippingMethod: string | null;
   isExpress: boolean;
   itemCount: number;
-  isStorePickup: boolean;
   customerPhone: string | null;
-  storeName: string | null;
-  storeAddress: string | null;
   isCashPayment: boolean;
   /** true si la orden viene de Mercado Libre */
   isMercadoLibre: boolean;
@@ -265,27 +261,6 @@ function PorEnviarCard({ order, onRefresh }: { order: OrderData; onRefresh: () =
               </button>
             </div>
           </div>
-        )}
-
-        {/* Imprimir etiqueta de tienda */}
-        {order.isStorePickup && order.storeName && (
-          <button
-            onClick={() => printStoreLabel({
-              orderDisplayId: order.displayId,
-              customerName: order.customerName,
-              customerPhone: order.customerPhone,
-              storeName: order.storeName!,
-              storeAddress: order.storeAddress || '',
-              isCashPayment: order.isCashPayment,
-              orderTotal: order.total,
-            })}
-            className="w-full mt-3 py-2 bg-purple-50 text-purple-700 rounded-xl text-sm font-semibold active:bg-purple-100 flex items-center justify-center gap-1.5 border border-purple-200"
-          >
-            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z" />
-            </svg>
-            Imprimir Etiqueta
-          </button>
         )}
 
         {/* Imprimir etiqueta de Mercado Envíos (órdenes de Mercado Libre) */}

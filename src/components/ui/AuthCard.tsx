@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 
-/** Cáscara visual compartida para las pantallas de PIN (login, tienda, picking). */
+/** Cáscara visual compartida para las pantallas de PIN (login, picking). */
 export function AuthCard({
   icon,
   title,

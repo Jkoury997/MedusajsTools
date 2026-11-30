@@ -1,7 +1,9 @@
 /**
  * Clasificación de envíos DINÁMICA: se basa en el nombre del método de envío que
  * envía Medusa en cada orden (no en IDs `so_...` hardcodeados). Una única fuente
- * de verdad para toda la app (gestión, tienda, pedido, stats, deliver, ship).
+ * de verdad para toda la app (gestión, pedido, stats, deliver, ship). El retiro
+ * en tienda ya no se usa (no hay más tiendas): la categoría queda para
+ * reconocer los pedidos viejos con ese método.
  */
 
 export type ShippingCategory =

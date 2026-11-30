@@ -8,20 +8,13 @@ const API_KEY_PATHS = [
   '/api/picking/audit',
   '/api/picking/users',
   '/api/picking/history',
-  '/api/picking/stores',
   '/api/picking/orders-count',
   '/api/gestion',
 ];
 
-// Rutas que aceptan Bearer token (tienda) o cookie de sesión (picker/admin).
-const STORE_TOKEN_PATHS = [
-  '/api/picking/deliver',
-  '/api/picking/store-orders',
-];
-
 // Separación de capacidades por rol.
 // Preparación (olas/gestión): la operan picker y ecommerce; el admin entra a todo.
-// La tienda (store) NO prepara: solo recibe y marca entregado a la clienta.
+// Los usuarios viejos con rol 'store' (ya no hay tiendas) no entran.
 const GESTION_PATHS = [
   '/gestion',
   '/olas',
@@ -33,9 +26,8 @@ const GESTION_PATHS = [
 ];
 const GESTION_ROLES = new Set(['picker', 'ecommerce', 'admin']);
 
-// Nota: la entrega a la clienta (/api/picking/deliver) la pueden hacer store,
-// ecommerce y picker (este último SOLO retiro en fábrica). Esa distinción fina
-// la valida el propio handler por rol + tipo de envío, no el middleware.
+// Nota: la entrega de retiro en fábrica (/api/picking/deliver) la valida el
+// propio handler (rol del PIN + tipo de envío), no el middleware.
 
 function isGestionPath(pathname: string): boolean {
   return GESTION_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
@@ -44,11 +36,9 @@ function isGestionPath(pathname: string): boolean {
 // Rutas públicas que no necesitan autenticación.
 const PUBLIC_PATHS = [
   '/login',
-  '/tienda',
   '/offline',
   '/api/picking/login',
   '/api/picking/auth',
-  '/api/picking/store-auth',
   '/icon.svg',
   '/apple-icon.svg',
   '/favicon.ico',
@@ -115,8 +105,7 @@ export async function middleware(request: NextRequest) {
     return NextResponse.next();
   }
 
-  // La raíz es el selector público (Tienda vs Depósito). El page.tsx decide:
-  // depósito logueado → su home; resto → selector de entrada.
+  // La raíz la resuelve el page.tsx: depósito logueado → su home; resto → login.
   if (pathname === '/') {
     return NextResponse.next();
   }
@@ -158,7 +147,7 @@ export async function middleware(request: NextRequest) {
     if (sessionCookie?.value) {
       const session = await verifyToken(sessionCookie.value);
       if (session) {
-        // La tienda no opera recursos de preparación (gestión/olas).
+        // Solo los roles de depósito operan preparación (gestión/olas).
         if (isGestionPath(pathname) && !GESTION_ROLES.has(session.role)) {
           return NextResponse.json({ success: false, error: 'No autorizado para este recurso' }, { status: 403 });
         }
@@ -169,22 +158,6 @@ export async function middleware(request: NextRequest) {
     }
 
     return NextResponse.json({ success: false, error: 'No autorizado' }, { status: 401 });
-  }
-
-  // Endpoints de entrega/tienda: Bearer (tienda) o cookie (store/picker/ecommerce/admin).
-  // El rol fino (p. ej. picker solo retiro en fábrica) lo valida el handler.
-  if (STORE_TOKEN_PATHS.some((p) => pathname.startsWith(p))) {
-    const authHeader = request.headers.get('authorization');
-    if (authHeader?.startsWith('Bearer ')) {
-      const session = await verifyToken(authHeader.slice(7));
-      if (session) return NextResponse.next();
-    }
-    const sessionCookie = request.cookies.get('picking-session');
-    if (sessionCookie?.value) {
-      const session = await verifyToken(sessionCookie.value);
-      if (session) return NextResponse.next();
-    }
-    return NextResponse.json({ success: false, error: 'Autenticacion requerida' }, { status: 401 });
   }
 
   // Resto: requiere cookie de sesión.
@@ -217,12 +190,12 @@ export async function middleware(request: NextRequest) {
     return NextResponse.redirect(loginUrl);
   }
 
-  // Preparación (gestión/olas): la tienda no entra; se la manda a su flujo.
+  // Preparación (gestión/olas): solo roles de depósito.
   if (isGestionPath(pathname) && !GESTION_ROLES.has(session.role)) {
     if (pathname.startsWith('/api/')) {
       return NextResponse.json({ success: false, error: 'No autorizado para este recurso' }, { status: 403 });
     }
-    return NextResponse.redirect(new URL('/tienda', request.url));
+    return NextResponse.redirect(new URL('/login', request.url));
   }
 
   return NextResponse.next();

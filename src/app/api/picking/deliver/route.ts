@@ -1,18 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getEm } from '@/lib/db';
-import { User, StoreDelivery, StoreShipment } from '@/lib/entities';
+import { User, StoreDelivery } from '@/lib/entities';
 import { audit } from '@/lib/audit';
 import { medusaRequest, invalidateOrdersCache } from '@/lib/medusa';
-import { isFactoryPickup, isStorePickup as checkStorePickup } from '@/lib/shipping';
+import { isFactoryPickup } from '@/lib/shipping';
 import { requireSession } from '@/lib/session';
 import { errorResponse } from '@/lib/http';
 
-// POST /api/picking/deliver - Marcar pedido como entregado en tienda
+// POST /api/picking/deliver - Marcar como entregado un pedido de retiro en fábrica
 export async function POST(req: NextRequest) {
   try {
     // Requiere sesión válida (estación logueada). El actor concreto puede venir
     // del body (picker identificado por PIN en una estación compartida) o, si no,
-    // ser el propio titular de la sesión (p. ej. usuario tienda por cookie).
+    // ser el propio titular de la sesión.
     const session = await requireSession();
     const em = await getEm();
     const { orderId, orderDisplayId, userId: bodyUserId } = await req.json();
@@ -26,28 +26,19 @@ export async function POST(req: NextRequest) {
 
     const actingId: string = bodyUserId || session.userId;
 
-    // Validar actor: acepta store, ecommerce, picker (solo fábrica) o admin
+    // Validar actor: acepta ecommerce, picker o admin
     let userName = 'Admin';
-    let userRole = 'admin';
-    let userStoreId = '';
-    let userStoreName = '';
     let actorRef: User | undefined;
 
-    if (actingId === 'admin') {
-      userName = 'Admin';
-      userRole = 'admin';
-    } else {
+    if (actingId !== 'admin') {
       const user = await em.findOne(User, { id: actingId });
-      if (!user || !user.active || (user.role !== 'store' && user.role !== 'picker' && user.role !== 'ecommerce')) {
+      if (!user || !user.active || (user.role !== 'picker' && user.role !== 'ecommerce')) {
         return NextResponse.json(
           { success: false, error: 'Usuario no autorizado' },
           { status: 401 }
         );
       }
       userName = user.name;
-      userRole = user.role;
-      userStoreId = user.storeId || '';
-      userStoreName = user.storeName || '';
       actorRef = user;
     }
 
@@ -74,23 +65,12 @@ export async function POST(req: NextRequest) {
       const methods = orderData.order.shipping_methods || [];
       const method = methods[0];
 
-      // Si es picker, solo puede entregar retiro en fábrica
-      if (userRole === 'picker' && !isFactoryPickup(method?.name)) {
+      // Esta entrega es solo para retiro en fábrica (ya no hay tiendas).
+      if (!isFactoryPickup(method?.name)) {
         return NextResponse.json(
-          { success: false, error: 'Solo podés entregar pedidos de retiro en fábrica' },
+          { success: false, error: 'Solo se pueden entregar pedidos de retiro en fábrica' },
           { status: 403 }
         );
-      }
-
-      // Para retiro en tienda, verificar que el pedido haya sido enviado a la tienda
-      if (checkStorePickup(method?.name)) {
-        const storeShipment = await em.findOne(StoreShipment, { orderId });
-        if (!storeShipment) {
-          return NextResponse.json(
-            { success: false, error: 'Este pedido aún no fue enviado a la tienda' },
-            { status: 400 }
-          );
-        }
       }
 
       const order = orderData.order;
@@ -135,12 +115,13 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Registrar entrega
+    // Registrar entrega (la tabla se llama store_deliveries por historia; las
+    // entregas de fábrica van sin tienda).
     const delivery = em.create(StoreDelivery, {
       orderId,
       orderDisplayId: orderDisplayId || 0,
-      storeId: userStoreId,
-      storeName: userStoreName,
+      storeId: '',
+      storeName: '',
       deliveredBy: actorRef,
       deliveredByName: userName,
       deliveredAt: new Date(),
@@ -158,8 +139,8 @@ export async function POST(req: NextRequest) {
       userId: actorRef ? actorRef.id : undefined,
       orderId,
       orderDisplayId,
-      details: `Pedido #${orderDisplayId} entregado por ${userName}${userStoreName ? ` en tienda ${userStoreName}` : ''}`,
-      metadata: { storeId: userStoreId, storeName: userStoreName, delivered },
+      details: `Pedido #${orderDisplayId} entregado por ${userName} (retiro en fábrica)`,
+      metadata: { delivered },
     });
 
     return NextResponse.json({
@@ -168,7 +149,6 @@ export async function POST(req: NextRequest) {
         id: delivery.id,
         deliveredAt: delivery.deliveredAt,
         deliveredByName: delivery.deliveredByName,
-        storeName: delivery.storeName,
         delivered,
       },
     });

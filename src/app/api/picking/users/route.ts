@@ -35,7 +35,7 @@ export async function POST(req: NextRequest) {
   try {
     await requireRole('admin');
     const em = await getEm();
-    const { name, pin, role, storeId, storeName } = await req.json();
+    const { name, pin, role } = await req.json();
 
     if (!name?.trim()) {
       return NextResponse.json(
@@ -60,14 +60,8 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Validar datos de tienda si el rol es store
-    const userRole = ['store', 'ecommerce', 'picker'].includes(role) ? role : 'picker';
-    if (userRole === 'store' && (!storeId?.trim() || !storeName?.trim())) {
-      return NextResponse.json(
-        { success: false, error: 'Para usuarios tienda se requiere ID y nombre de tienda' },
-        { status: 400 }
-      );
-    }
+    // Ya no hay tiendas: solo picker o ecommerce.
+    const userRole = role === 'ecommerce' ? 'ecommerce' : 'picker';
 
     const user = em.create(User, {
       name: name.trim(),
@@ -75,15 +69,14 @@ export async function POST(req: NextRequest) {
       pinEnc: encryptPin(pin),
       active: true,
       role: userRole,
-      ...(userRole === 'store' ? { storeId: storeId.trim(), storeName: storeName.trim() } : {}),
     });
     await em.persistAndFlush(user);
 
     audit({
       action: 'user_create',
       userName: 'Admin',
-      details: `Usuario creado: ${user.name} (${userRole}${userRole === 'store' ? ` - ${storeName}` : ''})`,
-      metadata: { newUserId: user.id, newUserName: user.name, role: userRole, storeName: storeName || undefined },
+      details: `Usuario creado: ${user.name} (${userRole})`,
+      metadata: { newUserId: user.id, newUserName: user.name, role: userRole },
     });
 
     return NextResponse.json({

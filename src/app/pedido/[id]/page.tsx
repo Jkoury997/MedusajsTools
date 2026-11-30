@@ -2,11 +2,10 @@ import Link from 'next/link';
 import { getOrderById, Order, LineItem, isCashPayment, isMercadoLibreOrder } from '@/lib/medusa';
 import PrintButton from './PrintButton';
 import FaltanteReceiveInterface from './FaltanteReceiveInterface';
-import StoreLabel from './StoreLabel';
 import DeliverButton from './DeliverButton';
-import { isFactoryPickup as checkFactoryPickup, isStorePickup as checkStorePickup } from '@/lib/shipping';
+import { isFactoryPickup as checkFactoryPickup } from '@/lib/shipping';
 import { getEm } from '@/lib/db';
-import { PickingSession, StoreShipment } from '@/lib/entities';
+import { PickingSession } from '@/lib/entities';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -108,22 +107,6 @@ function isFactoryPickup(order: Order): boolean {
   const methods = order.shipping_methods;
   if (!methods || methods.length === 0) return false;
   return checkFactoryPickup(methods[0].name);
-}
-
-// Detecta si el envío es retiro en tienda y devuelve datos de la tienda
-function getStorePickupInfo(order: Order): { storeName: string; storeAddress: string } | null {
-  const methods = order.shipping_methods;
-  if (!methods || methods.length === 0) return null;
-  const method = methods[0];
-  // Detectar por nombre del método de envío
-  if (!checkStorePickup(method.name)) return null;
-  // Intentar obtener datos de la tienda desde data.store
-  const store = method.data?.store;
-  if (store?.name && store?.address) {
-    return { storeName: store.name, storeAddress: store.address };
-  }
-  // Fallback: usar el nombre del método de envío
-  return { storeName: method.name || 'Tienda', storeAddress: '' };
 }
 
 // Extrae el código del producto (external_id del producto)
@@ -451,18 +434,6 @@ export default async function OrderDetailPage({ params, searchParams }: PageProp
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const orderIsCash = isCashPayment(order as any);
 
-  // Detectar si es retiro en tienda y si ya fue enviado a tienda
-  const orderIsStorePickup = checkStorePickup(order.shipping_methods?.[0]?.name);
-  let orderIsSentToStore = false;
-  if (orderIsStorePickup) {
-    try {
-      const storeShipment = await em.findOne(StoreShipment, { orderId: order.id });
-      orderIsSentToStore = !!storeShipment;
-    } catch (e) {
-      console.error('Error checking store shipment:', e);
-    }
-  }
-
   // Ordenar items alfabéticamente por nombre de producto, luego por talle
   const sortedItems = [...order.items].sort((a, b) => {
     const nameA = getProductName(a).toLowerCase();
@@ -614,33 +585,12 @@ export default async function OrderDetailPage({ params, searchParams }: PageProp
           </div>
         )}
 
-        {/* Etiqueta de Tienda - solo para pedidos preparados con retiro en tienda */}
-        {(order.fulfillment_status === 'fulfilled' || order.fulfillment_status === 'shipped' || order.fulfillment_status === 'partially_shipped' || order.fulfillment_status === 'delivered') && (() => {
-          const storeInfo = getStorePickupInfo(order);
-          if (!storeInfo) return null;
-          return (
-            <div className="print:hidden mb-4">
-              <StoreLabel
-                orderDisplayId={order.display_id}
-                customerName={getCustomerName(order)}
-                customerPhone={order.shipping_address?.phone || order.billing_address?.phone || order.customer?.phone || null}
-                storeName={storeInfo.storeName}
-                storeAddress={storeInfo.storeAddress}
-                isCashPayment={orderIsCash}
-                orderTotal={order.total}
-              />
-            </div>
-          );
-        })()}
-
-        {/* Botón entregar — retiro en fábrica o retiro en tienda */}
+        {/* Botón entregar — retiro en fábrica */}
         <DeliverButton
           orderId={order.id}
           orderDisplayId={order.display_id}
           customerName={getCustomerName(order)}
           isFactoryPickup={isFactoryPickup(order)}
-          isStorePickup={orderIsStorePickup}
-          isSentToStore={orderIsSentToStore}
           fulfillmentStatus={order.fulfillment_status || 'not_fulfilled'}
         />
 

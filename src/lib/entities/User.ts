@@ -1,6 +1,7 @@
 import { EntitySchema, OptionalProps } from '@mikro-orm/core';
 import { randomUUID } from 'crypto';
 
+/** 'store' queda solo para usuarios viejos de tienda (ya no hay tiendas; no entran). */
 export type UserRole = 'picker' | 'store' | 'admin' | 'ecommerce';
 
 /** Usuario del sistema de pickeo (antes PickingUser en Mongo). */
@@ -14,9 +15,9 @@ export class User {
   pinEnc?: string;
   active: boolean = true;
   role: UserRole = 'picker';
-  /** Solo para role=store: ID externo de la tienda (Medusa). */
+  /** Solo usuarios viejos de tienda (role=store; ya no hay tiendas): ID externo de la tienda. */
   storeId?: string;
-  /** Solo para role=store: nombre de la tienda. */
+  /** Solo usuarios viejos de tienda: nombre de la tienda. */
   storeName?: string;
   createdAt: Date = new Date();
   updatedAt: Date = new Date();

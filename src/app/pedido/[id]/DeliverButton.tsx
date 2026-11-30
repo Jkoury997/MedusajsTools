@@ -9,12 +9,10 @@ interface DeliverButtonProps {
   orderDisplayId: number;
   customerName: string;
   isFactoryPickup: boolean;
-  isStorePickup: boolean;
-  isSentToStore: boolean;
   fulfillmentStatus: string;
 }
 
-export default function DeliverButton({ orderId, orderDisplayId, customerName, isFactoryPickup, isStorePickup, isSentToStore, fulfillmentStatus }: DeliverButtonProps) {
+export default function DeliverButton({ orderId, orderDisplayId, customerName, isFactoryPickup, fulfillmentStatus }: DeliverButtonProps) {
   const router = useRouter();
   const [showPinModal, setShowPinModal] = useState(false);
   const [pin, setPin] = useState('');
@@ -22,16 +20,11 @@ export default function DeliverButton({ orderId, orderDisplayId, customerName, i
   const [loading, setLoading] = useState(false);
   const [delivered, setDelivered] = useState(false);
 
-  // Mostrar si:
-  // 1. Retiro en fábrica + fulfilled (flujo actual)
-  // 2. Retiro en tienda + enviado a tienda (isSentToStore) + fulfilled (nuevo flujo)
-  const showForFactory = isFactoryPickup && fulfillmentStatus === 'fulfilled';
-  const showForStore = isStorePickup && isSentToStore && fulfillmentStatus === 'fulfilled';
+  // Solo retiro en fábrica ya preparado (fulfilled).
+  if (!isFactoryPickup || fulfillmentStatus !== 'fulfilled' || delivered) return null;
 
-  if ((!showForFactory && !showForStore) || delivered) return null;
-
-  const pickupLabel = isFactoryPickup ? 'Retiro en Fábrica' : 'Retiro en Tienda';
-  const accentClass = isFactoryPickup ? '!bg-purple-600 hover:!bg-purple-700' : '!bg-blue-600 hover:!bg-blue-700';
+  const pickupLabel = 'Retiro en Fábrica';
+  const accentClass = '!bg-purple-600 hover:!bg-purple-700';
 
   async function handleDeliver() {
     setPinError('');
@@ -116,7 +109,7 @@ export default function DeliverButton({ orderId, orderDisplayId, customerName, i
           </p>
         </div>
 
-        <div className={`${isFactoryPickup ? 'bg-purple-50 border-purple-200 text-purple-800' : 'bg-blue-50 border-blue-200 text-blue-800'} border rounded-lg p-2.5 mb-4`}>
+        <div className="bg-purple-50 border-purple-200 text-purple-800 border rounded-lg p-2.5 mb-4">
           <p className="text-xs text-center font-medium">
             {pickupLabel} — Ingresá tu PIN para confirmar
           </p>

@@ -206,7 +206,7 @@ const fulfillmentFilterMap: Record<FulfillmentFilter, string[]> = {
   preparar: ['not_fulfilled', 'partially_fulfilled'],
   enviar: ['fulfilled'],
   // partially_delivered: fulfillment parcial (faltantes) ya entregado — sigue
-  // siendo un pedido enviado; sin él, desaparecía del portal de tienda.
+  // siendo un pedido enviado.
   enviados: ['shipped', 'partially_shipped', 'delivered', 'partially_delivered'],
 };
 
@@ -297,8 +297,7 @@ export function isCashPayment(order: any): boolean {
 
 // ─── Caché de pedidos ────────────────────────────────────────────────────────
 //
-// Todas las pantallas (gestión, despacho, faltantes, olas, portal de tienda,
-// stats) leen de UN caché en memoria con los pedidos pagados (o en efectivo),
+// Todas las pantallas (gestión, despacho, faltantes, olas, stats) leen de UN caché en memoria con los pedidos pagados (o en efectivo),
 // armado en dos niveles:
 //
 //  1. RECIENTES: todos los pedidos creados en los últimos RECENT_DAYS días
@@ -306,10 +305,9 @@ export function isCashPayment(order: any): boolean {
 //     apenas se invalida después de una acción (preparar, enviar, entregar…).
 //
 //  2. ATRASADOS: pedidos más viejos (hasta BACKLOG_DAYS días) que todavía
-//     piden una acción —sin preparar, preparados sin enviar, en tienda sin
-//     retirar, con faltantes sin resolver— o que se despacharon/entregaron en
-//     los últimos RECENT_DAYS días (para que se vean en "Enviados" y en
-//     "Entregados hoy" de la tienda). Un barrido completo cada 30 minutos los
+//     piden una acción —sin preparar, preparados sin enviar, con faltantes
+//     sin resolver— o que se despacharon/entregaron en los últimos RECENT_DAYS
+//     días (para que se vean en "Enviados"). Un barrido completo cada 30 minutos los
 //     encuentra; en cada recarga intermedia se re-consultan solo esos por id
 //     (1–2 requests) para ver si cambiaron de estado.
 //
@@ -391,8 +389,7 @@ function isPaidActiveOrder(order: MedusaOrder): boolean {
 
 /**
  * ¿Hay que seguir mostrando este pedido viejo? Sí si todavía espera una acción
- * (sin preparar, o preparado y sin enviar —incluye el retiro en tienda que
- * espera al cliente, que en Medusa queda `fulfilled`—), si tiene faltantes sin
+ * (sin preparar, o preparado y sin enviar), si tiene faltantes sin
  * resolver, o si se despachó/entregó dentro de la ventana reciente.
  */
 function isBacklogRelevant(order: MedusaOrder, openFaltanteIds: Set<string>, recentStart: Date): boolean {

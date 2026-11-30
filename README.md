@@ -2,7 +2,9 @@
 
 Sistema de pickeo / preparación de pedidos sobre **Next.js 16** (App Router, React 19),
 **PostgreSQL + MikroORM** y proxy a **Medusa v2**. Flujo: picking → packing →
-faltantes/vouchers → envío/entrega → portal de tienda + panel admin.
+faltantes/vouchers → envío/entrega + panel admin. (El portal de tienda se sacó:
+ya no hay tiendas. Las tablas `stores`, `store_deliveries` y `store_shipments`
+quedan en la base con el historial.)
 
 ## Requisitos
 
@@ -50,7 +52,7 @@ npm run dev
 
 ## Seguridad
 
-- Sesiones HMAC en cookie httpOnly (picker, tienda y admin).
+- Sesiones HMAC en cookie httpOnly (picker, ecommerce y admin).
 - PIN hasheado con HMAC + pepper (migración lazy de los sha256 heredados en el primer login).
 - Roles: gestión (mutaciones) y `users` (write) exigen rol admin.
 

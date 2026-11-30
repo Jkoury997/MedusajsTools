@@ -57,7 +57,7 @@ export async function POST(req: NextRequest) {
     }
 
     // Verificar si es picker o encargado de eCommerce (lookup determinístico:
-    // HMAC nuevo o sha256 legacy). El rol 'store' entra por /store-auth, no acá.
+    // HMAC nuevo o sha256 legacy). Los usuarios viejos de tienda no entran.
     const user = await em.findOne(User, {
       pin: { $in: pinLookupHashes(pin) },
       role: { $in: ['picker', 'ecommerce'] },
