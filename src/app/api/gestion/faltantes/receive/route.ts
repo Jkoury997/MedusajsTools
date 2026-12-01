@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getEm } from '@/lib/db';
-import { PickingSession } from '@/lib/entities';
 import { audit } from '@/lib/audit';
 import { invalidateOrdersCache } from '@/lib/medusa';
 import { fulfillRemainingForOrder } from '@/lib/fulfillment';
 import { requireRole } from '@/lib/session';
 import { errorResponse } from '@/lib/http';
 import { LockMode } from '@mikro-orm/core';
+import { findOrderSession } from '@/lib/order-session';
 
 // GET /api/gestion/faltantes/receive?orderId=xxx - Obtener items faltantes para escaneo
 export async function GET(req: NextRequest) {
@@ -18,7 +18,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'orderId requerido' }, { status: 400 });
     }
 
-    const session = await em.findOne(PickingSession, { orderId, status: 'completed' }, { populate: ['items'] });
+    const session = await findOrderSession(em, orderId, { populate: ['items'] });
     if (!session) {
       return NextResponse.json({ success: false, error: 'Sesión no encontrada' }, { status: 404 });
     }
@@ -65,11 +65,10 @@ export async function POST(req: NextRequest) {
     // quantityReceived y la creación del fulfillment deben ser atómicos para
     // evitar dobles recepciones / dobles fulfillments ante escaneos concurrentes.
     const result = await em.transactional(async (tem) => {
-      const session = await tem.findOne(
-        PickingSession,
-        { orderId, status: 'completed' },
-        { populate: ['items'], lockMode: LockMode.PESSIMISTIC_WRITE }
-      );
+      const session = await findOrderSession(tem, orderId, {
+        populate: ['items'],
+        lockMode: LockMode.PESSIMISTIC_WRITE,
+      });
       if (!session) {
         return { notFound: true as const };
       }

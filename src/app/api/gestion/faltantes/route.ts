@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getEm } from '@/lib/db';
-import { PickingSession } from '@/lib/entities';
 import { audit } from '@/lib/audit';
 import { invalidateOrdersCache } from '@/lib/medusa';
 import { fulfillRemainingForOrder } from '@/lib/fulfillment';
 import { requireRole } from '@/lib/session';
 import { errorResponse } from '@/lib/http';
 import { LockMode } from '@mikro-orm/core';
+import { findOrderSession, isFaltanteClosed } from '@/lib/order-session';
 
 // POST /api/gestion/faltantes - Resolver faltante
 export async function POST(req: NextRequest) {
@@ -38,13 +38,22 @@ export async function POST(req: NextRequest) {
     // Transacción con lock pesimista sobre la sesión para evitar carreras
     // (doble resolución / doble fulfillment ante llamadas concurrentes o repetidas).
     const result = await em.transactional(async (tem) => {
-      const session = await tem.findOne(
-        PickingSession,
-        { orderId, status: 'completed' },
-        { populate: ['items'], lockMode: LockMode.PESSIMISTIC_WRITE }
-      );
+      const session = await findOrderSession(tem, orderId, {
+        populate: ['items'],
+        lockMode: LockMode.PESSIMISTIC_WRITE,
+      });
       if (!session) {
         return { notFound: true as const };
+      }
+      // No pisar un faltante ya cerrado (p. ej. "Esperar stock" sobre uno que ya
+      // tiene voucher: la clienta ya fue compensada).
+      if (isFaltanteClosed(session) && resolution !== 'resolved') {
+        return {
+          alreadyClosed: true as const,
+          detail: session.voucherCode
+            ? `ya tiene el voucher ${session.voucherCode}`
+            : 'ya está resuelto',
+        };
       }
 
       session.faltanteResolution = resolution;
@@ -98,6 +107,12 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         { success: false, error: 'Sesión no encontrada' },
         { status: 404 }
+      );
+    }
+    if ('alreadyClosed' in result) {
+      return NextResponse.json(
+        { success: false, error: `Este faltante ${result.detail}` },
+        { status: 409 }
       );
     }
 

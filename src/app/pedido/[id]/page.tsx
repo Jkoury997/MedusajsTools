@@ -5,7 +5,7 @@ import FaltanteReceiveInterface from './FaltanteReceiveInterface';
 import DeliverButton from './DeliverButton';
 import { isFactoryPickup as checkFactoryPickup } from '@/lib/shipping';
 import { getEm } from '@/lib/db';
-import { PickingSession } from '@/lib/entities';
+import { findOrderSession, isFaltanteOpen } from '@/lib/order-session';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -416,13 +416,8 @@ export default async function OrderDetailPage({ params, searchParams }: PageProp
   let hasCompletedSessionWithFaltantes = false;
   const em = await getEm();
   try {
-    const completedSession = await em.findOne(PickingSession, {
-      orderId: order.id,
-      status: 'completed',
-      items: { quantityMissing: { $gt: 0 } },
-    });
-
-    if (completedSession && ['pending', 'waiting'].includes(completedSession.faltanteResolution || '')) {
+    const completedSession = await findOrderSession(em, order.id);
+    if (completedSession && isFaltanteOpen(completedSession)) {
       hasCompletedSessionWithFaltantes = true;
     }
   } catch (e) {
