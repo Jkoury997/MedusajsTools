@@ -3,6 +3,7 @@ import { getEm } from '@/lib/db';
 import { PickingSession } from '@/lib/entities';
 import { getAllPaidOrders, isCashPayment, isMercadoLibreOrder } from '@/lib/medusa';
 import { classifyOrder } from '@/lib/shipping';
+import { pickOrderSession, isFaltanteOpen } from '@/lib/order-session';
 
 /**
  * Precio por unidad realmente PAGADO por el cliente: total de la línea (IVA y
@@ -37,14 +38,22 @@ export async function GET(req: NextRequest) {
       { populate: ['items'] }
     );
 
-    const completedSessionMap = new Map<string, any>();
+    // Si un pedido tiene más de una sesión completada, manda la misma que usan
+    // los botones de faltantes (ver pickOrderSession).
+    const completedByOrder = new Map<string, PickingSession[]>();
     const inProgressSessionMap = new Map<string, any>();
     for (const s of allSessions) {
       if (s.status === 'completed') {
-        completedSessionMap.set(s.orderId, s);
+        const list = completedByOrder.get(s.orderId);
+        if (list) list.push(s); else completedByOrder.set(s.orderId, [s]);
       } else if (s.status === 'in_progress') {
         inProgressSessionMap.set(s.orderId, s);
       }
+    }
+    const completedSessionMap = new Map<string, PickingSession>();
+    for (const [orderId, list] of completedByOrder) {
+      const picked = pickOrderSession(list);
+      if (picked) completedSessionMap.set(orderId, picked);
     }
 
     // Clasificar pedidos
@@ -164,7 +173,7 @@ export async function GET(req: NextRequest) {
 
         case 'faltantes':
           // Pedidos con faltantes no resueltos (pending o esperando mercadería)
-          if (completedSession && completedSession.totalMissing > 0 && ['pending', 'waiting'].includes(completedSession.faltanteResolution)) {
+          if (completedSession && isFaltanteOpen(completedSession)) {
             results.push(orderData);
           }
           break;
@@ -173,8 +182,7 @@ export async function GET(req: NextRequest) {
           // Pedidos fulfilled o partially_fulfilled, sin faltantes sin resolver, listos para enviar
           // (sin los retiros en tienda viejos)
           if (['fulfilled', 'partially_fulfilled'].includes(fulfillmentStatus) && completedSession) {
-            const hasUnresolvedFaltantes = completedSession.totalMissing > 0 && ['pending', 'waiting'].includes(completedSession.faltanteResolution);
-            if (!hasUnresolvedFaltantes && !isLegacyStorePickup) {
+            if (!isFaltanteOpen(completedSession) && !isLegacyStorePickup) {
               results.push(orderData);
             }
           }
@@ -213,9 +221,7 @@ export async function GET(req: NextRequest) {
       // de arriba, para que el contador coincida con lo que se ve al entrar.
       // Importante: el faltante NO depende del fulfillment_status — un pedido con
       // sesión completada y faltante sin resolver cuenta aunque siga not_fulfilled.
-      const hasUnresolvedFaltantes = !!completedSession
-        && completedSession.totalMissing > 0
-        && ['pending', 'waiting'].includes(completedSession.faltanteResolution);
+      const hasUnresolvedFaltantes = !!completedSession && isFaltanteOpen(completedSession);
 
       if (['not_fulfilled', 'partially_fulfilled'].includes(fs) && !completedSession) {
         counts['por-preparar']++;

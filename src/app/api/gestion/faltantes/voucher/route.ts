@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getEm } from '@/lib/db';
-import { PickingSession } from '@/lib/entities';
 import { audit } from '@/lib/audit';
 import { medusaRequest, invalidateOrdersCache } from '@/lib/medusa';
 import { fulfillRemainingForOrder } from '@/lib/fulfillment';
 import { requireRole } from '@/lib/session';
 import { errorResponse } from '@/lib/http';
 import { randomBytes } from 'crypto';
+import { findOrderSession } from '@/lib/order-session';
 
 function generateVoucherCode(orderDisplayId: number): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -41,11 +41,7 @@ export async function POST(req: NextRequest) {
     }
 
     // Obtener sesión (con items para poder armar el fulfillment con lo pickeado)
-    const session = await em.findOne(
-      PickingSession,
-      { orderId, status: 'completed' },
-      { populate: ['items'] }
-    );
+    const session = await findOrderSession(em, orderId, { populate: ['items'] });
     if (!session) {
       return NextResponse.json(
         { success: false, error: 'Sesión no encontrada' },
