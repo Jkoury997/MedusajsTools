@@ -38,7 +38,6 @@ const PUBLIC_PATHS = [
   '/login',
   '/offline',
   '/api/picking/login',
-  '/api/picking/auth',
   '/icon.svg',
   '/apple-icon.svg',
   '/favicon.ico',
@@ -47,7 +46,7 @@ const PUBLIC_PATHS = [
   '/icons/',
 ];
 
-// HMAC con Web Crypto API (funciona en Edge).
+// HMAC con Web Crypto API. (Next 16 renombró `middleware.ts` a `proxy.ts`; corre en Node.)
 async function hmacSign(data: string): Promise<string> {
   const encoder = new TextEncoder();
   const key = await crypto.subtle.importKey(
@@ -96,7 +95,7 @@ function corsOriginFor(request: NextRequest): string | null {
   return appConfig.statsCorsOrigins.includes(origin) ? origin : null;
 }
 
-export async function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const method = request.method;
 

@@ -8,19 +8,16 @@
     "start": "next start",
     "lint": "eslint",
     "db:setup": "tsx scripts/setup-db.ts",
-    "db:migrate-from-mongo": "tsx scripts/migrate-mongo-to-pg.ts",
     "shipping:list": "tsx scripts/list-shipping-options.ts",
     "shipping:set-type": "tsx scripts/set-shipping-type.ts"
   },
   "dependencies": {
     "@mikro-orm/core": "^6.6.14",
-    "@mikro-orm/migrations": "^6.6.14",
     "@mikro-orm/postgresql": "^6.6.14",
     "bcryptjs": "^3.0.3",
-    "mongoose": "^9.1.5",
-    "next": "16.1.6",
-    "react": "19.2.3",
-    "react-dom": "19.2.3",
+    "next": "^16.5.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "reflect-metadata": "^0.2.2"
   },
   "devDependencies": {
@@ -32,7 +29,7 @@
     "@types/react-dom": "^19",
     "babel-plugin-react-compiler": "1.0.0",
     "eslint": "^9",
-    "eslint-config-next": "16.1.6",
+    "eslint-config-next": "^16.5.1",
     "tailwindcss": "^4",
     "tsx": "^4.22.3",
     "typescript": "5.9.3"

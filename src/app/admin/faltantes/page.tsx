@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Card, Badge, Button, Alert, Spinner } from '@/components/ui';
 import { AdminNav } from '@/components/AdminNav';
+import { VouchersViejos } from './VouchersViejos';
 
 interface ProductRankingItem {
   sku: string | null;
@@ -98,6 +99,8 @@ export default function FaltantesPage() {
   return (
     <div className="min-h-screen bg-gray-50">
       <AdminNav />
+
+      <VouchersViejos />
 
       {/* Header */}
       <div className="bg-white border-b">

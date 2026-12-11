@@ -4,6 +4,8 @@ import { User } from '@/lib/entities';
 import { audit } from '@/lib/audit';
 import { hashPin, pinLookupHashes, encryptPin, decryptPin } from '@/lib/pin';
 import { requireRole, getSession } from '@/lib/session';
+import { actorFromSession } from '@/lib/actor';
+import { normalizeRole, isAdminPin } from '@/lib/user-roles';
 import { errorResponse } from '@/lib/http';
 
 // GET /api/picking/users - Listar usuarios
@@ -33,8 +35,9 @@ export async function GET(req: NextRequest) {
 // POST /api/picking/users - Crear usuario
 export async function POST(req: NextRequest) {
   try {
-    await requireRole('admin');
+    const session = await requireRole('admin');
     const em = await getEm();
+    const actor = await actorFromSession(em, session);
     const { name, pin, role } = await req.json();
 
     if (!name?.trim()) {
@@ -53,15 +56,15 @@ export async function POST(req: NextRequest) {
 
     // Verificar que el PIN no exista
     const existing = await em.findOne(User, { pin: { $in: pinLookupHashes(pin) } });
-    if (existing) {
+    if (existing || isAdminPin(pin)) {
       return NextResponse.json(
         { success: false, error: 'Este PIN ya está en uso' },
         { status: 400 }
       );
     }
 
-    // Ya no hay tiendas: solo picker o ecommerce.
-    const userRole = role === 'ecommerce' ? 'ecommerce' : 'picker';
+    // Ya no hay tiendas: picker, ecommerce o admin.
+    const userRole = normalizeRole(role);
 
     const user = em.create(User, {
       name: name.trim(),
@@ -74,7 +77,8 @@ export async function POST(req: NextRequest) {
 
     audit({
       action: 'user_create',
-      userName: 'Admin',
+      userName: actor.userName,
+      userId: actor.userId,
       details: `Usuario creado: ${user.name} (${userRole})`,
       metadata: { newUserId: user.id, newUserName: user.name, role: userRole },
     });

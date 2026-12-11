@@ -1,14 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { medusaRequest, invalidateOrdersCache } from '@/lib/medusa';
+import { medusaRequest, invalidateOrdersCache, getShippingOptionCodeMap } from '@/lib/medusa';
 import { audit } from '@/lib/audit';
-import { isStorePickup } from '@/lib/shipping';
+import { classifyMethod } from '@/lib/shipping';
 import { requireRole } from '@/lib/session';
 import { errorResponse } from '@/lib/http';
+import { getEm } from '@/lib/db';
+import { actorFromSession } from '@/lib/actor';
 
 // POST /api/gestion/ship - Marcar pedido como enviado (crear shipment)
 export async function POST(req: NextRequest) {
   try {
-    await requireRole('admin', 'ecommerce');
+    const session = await requireRole('admin', 'ecommerce');
+    const actor = await actorFromSession(await getEm(), session);
     const { orderId, orderDisplayId } = await req.json();
 
     if (!orderId) {
@@ -31,7 +34,7 @@ export async function POST(req: NextRequest) {
 
     // Retiro en tienda ya no se usa (no hay más tiendas). Los pedidos viejos con
     // ese método no se despachan: crear el shipment le avisaría a la clienta.
-    if (isStorePickup(shippingMethod?.name)) {
+    if (classifyMethod(shippingMethod, await getShippingOptionCodeMap()) === 'store_pickup') {
       return NextResponse.json(
         { success: false, error: 'Retiro en tienda ya no se usa: este pedido no se despacha' },
         { status: 400 }
@@ -88,7 +91,8 @@ export async function POST(req: NextRequest) {
 
     audit({
       action: 'order_ship',
-      userName: 'Gestión',
+      userName: actor.userName,
+      userId: actor.userId,
       orderId,
       orderDisplayId: orderDisplayId || 0,
       details: `Pedido #${orderDisplayId || orderId} marcado como enviado`,

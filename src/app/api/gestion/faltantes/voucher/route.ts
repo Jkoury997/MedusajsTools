@@ -7,6 +7,9 @@ import { requireRole } from '@/lib/session';
 import { errorResponse } from '@/lib/http';
 import { randomBytes } from 'crypto';
 import { findOrderSession } from '@/lib/order-session';
+import { actorFromSession } from '@/lib/actor';
+import { withLock } from '@/lib/lock';
+import { voucherPromotionBody } from '@/lib/voucher';
 
 function generateVoucherCode(orderDisplayId: number): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -21,8 +24,9 @@ function generateVoucherCode(orderDisplayId: number): string {
 // POST /api/gestion/faltantes/voucher - Crear promoción (voucher) en Medusa y resolver faltante
 export async function POST(req: NextRequest) {
   try {
-    await requireRole('admin', 'ecommerce');
+    const authSession = await requireRole('admin', 'ecommerce');
     const em = await getEm();
+    const actor = await actorFromSession(em, authSession);
     const { orderId, value, notes } = await req.json();
 
     if (!orderId) {
@@ -40,6 +44,8 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // Un voucher por pedido a la vez: dos toques (o dos personas) no crean dos.
+    return await withLock(`pedido:${orderId}`, 'Ya se está generando el voucher de este pedido. Esperá unos segundos y actualizá.', async () => {
     // Obtener sesión (con items para poder armar el fulfillment con lo pickeado)
     const session = await findOrderSession(em, orderId, { populate: ['items'] });
     if (!session) {
@@ -109,22 +115,16 @@ export async function POST(req: NextRequest) {
     const roundedValue = Math.round(value);
 
     // Crear promoción (voucher) en Medusa v2 via Promotions API
+    // Un solo uso, con vencimiento y con el IVA incluido (ver lib/voucher.ts).
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const promoData = await medusaRequest<{ promotion: any }>('/admin/promotions', {
       method: 'POST',
-      body: {
+      body: voucherPromotionBody({
         code: voucherCode,
-        type: 'standard',
-        is_automatic: false,
-        status: 'active',
-        application_method: {
-          type: 'fixed',
-          target_type: 'order',
-          value: roundedValue,
-          currency_code: currencyCode,
-          description: `Compensación por faltante - Pedido #${session.orderDisplayId}`,
-        },
-      },
+        value: roundedValue,
+        currencyCode,
+        orderDisplayId: session.orderDisplayId || 0,
+      }),
     });
 
     const promotion = promoData.promotion;
@@ -144,7 +144,8 @@ export async function POST(req: NextRequest) {
     // Audit log
     audit({
       action: 'item_missing',
-      userName: session.userName,
+      userName: actor.userName,
+      userId: actor.userId,
       orderId,
       orderDisplayId: session.orderDisplayId,
       details: `Voucher creado: ${promotion.code} por $${roundedValue}${fulfillment.created ? ' - Fulfillment creado' : ''}`,
@@ -181,6 +182,7 @@ export async function POST(req: NextRequest) {
       orderDisplayId: session.orderDisplayId,
       fulfillmentCreated: fulfillment.created,
       ...(fulfillment.error ? { fulfillmentError: fulfillment.error } : {}),
+    });
     });
   } catch (error) {
     return errorResponse(error);

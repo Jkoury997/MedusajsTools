@@ -35,29 +35,11 @@ export default function DeliverButton({ orderId, orderDisplayId, customerName, i
 
     setLoading(true);
     try {
-      // Autenticar
-      const authRes = await fetch('/api/picking/auth', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pin }),
-      });
-      const authData = await authRes.json();
-      if (!authData.success) {
-        setPinError(authData.error || 'PIN incorrecto');
-        setPin('');
-        setLoading(false);
-        return;
-      }
-
-      // Entregar
+      // El PIN lo valida el servidor al entregar (identifica a quien entrega).
       const res = await fetch('/api/picking/deliver', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          orderId,
-          orderDisplayId,
-          userId: authData.user.id,
-        }),
+        body: JSON.stringify({ orderId, orderDisplayId, pin }),
       });
       const data = await res.json();
       if (data.success) {
@@ -68,6 +50,7 @@ export default function DeliverButton({ orderId, orderDisplayId, customerName, i
         setTimeout(() => router.refresh(), 1000);
       } else {
         setPinError(data.error || 'Error al entregar');
+        if (res.status === 401) setPin('');
       }
     } catch {
       setPinError('Error de conexión');

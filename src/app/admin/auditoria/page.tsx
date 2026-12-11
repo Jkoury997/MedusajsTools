@@ -17,7 +17,7 @@ interface AuditEntry {
   createdAt: string;
 }
 
-type ActionFilter = '' | 'session_start' | 'session_complete' | 'session_cancel' | 'item_pick' | 'item_unpick' | 'item_missing' | 'order_pack' | 'fulfillment_create' | 'fulfillment_error' | 'order_deliver' | 'user_create' | 'user_update' | 'user_delete' | 'admin_login' | 'store_login';
+type ActionFilter = '' | 'session_start' | 'session_complete' | 'session_cancel' | 'item_pick' | 'item_unpick' | 'item_missing' | 'order_pack' | 'fulfillment_create' | 'fulfillment_error' | 'order_deliver' | 'user_create' | 'user_update' | 'user_delete' | 'admin_login' | 'store_login' | 'login' | 'login_failed' | 'voucher_protect';
 
 // Mapeo accion -> Badge tone (preserva la intencion de color original).
 const ACTION_CONFIG: Record<string, { label: string; icon: string; tone: BadgeTone }> = {
@@ -36,6 +36,9 @@ const ACTION_CONFIG: Record<string, { label: string; icon: string; tone: BadgeTo
   user_delete:       { label: 'Usuario eliminado',   icon: '🗑',  tone: 'danger' },
   admin_login:       { label: 'Login admin',         icon: '🔑', tone: 'gray' },
   store_login:       { label: 'Login tienda',        icon: '🏪', tone: 'success' },
+  login:             { label: 'Ingreso',             icon: '🔑', tone: 'gray' },
+  login_failed:      { label: 'PIN incorrecto',      icon: '⛔', tone: 'danger' },
+  voucher_protect:   { label: 'Vouchers protegidos', icon: '🛡', tone: 'brand' },
 };
 
 const FILTER_GROUPS = [
@@ -49,7 +52,7 @@ const FILTER_GROUPS = [
   },
   {
     label: 'Admin',
-    actions: ['user_create', 'user_update', 'user_delete', 'admin_login', 'store_login'],
+    actions: ['user_create', 'user_update', 'user_delete', 'login', 'login_failed', 'voucher_protect'],
   },
 ];
 

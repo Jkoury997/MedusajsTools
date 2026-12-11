@@ -21,6 +21,8 @@ export type AuditAction =
   | 'admin_login'
   | 'store_login'
   | 'login'
+  | 'login_failed'
+  | 'voucher_protect'
   | 'api_key_create'
   | 'api_key_revoke'
   | 'wave_create'

@@ -3,7 +3,7 @@ import { getEm } from '@/lib/db';
 import { requireSession } from '@/lib/session';
 import { errorResponse, HttpError } from '@/lib/http';
 import { PickingWave } from '@/lib/entities';
-import { getOrderById, isCashPayment, isMercadoLibreOrder } from '@/lib/medusa';
+import { getOrderById, isCashPayment, isMercadoLibreOrder, getShippingOptionCodeMap } from '@/lib/medusa';
 import type { Order, Address } from '@/lib/medusa';
 import { getShippingLabel } from '@/lib/shipping';
 import type { WaveLabelData } from '@/lib/wave-label';
@@ -50,10 +50,10 @@ function fullAddress(addr: Address | null): string {
 }
 
 /** Destino legible: método/transportista + dirección completa. */
-function destination(order: Order): Pick<WaveLabelData, 'destinationName' | 'destinationAddress'> {
+function destination(order: Order, codeMap: Record<string, string>): Pick<WaveLabelData, 'destinationName' | 'destinationAddress'> {
   const method = order.shipping_methods?.[0];
   return {
-    destinationName: getShippingLabel(method?.name) || method?.name || 'Envío',
+    destinationName: getShippingLabel(method, codeMap) || method?.name || 'Envío',
     destinationAddress: fullAddress(order.shipping_address),
   };
 }
@@ -72,6 +72,7 @@ export async function GET(_req: NextRequest, { params }: RouteParams) {
     const stationLabel = wave.stationId.replace('mesa-', 'Mesa ');
     const orders = wave.orders.getItems().sort((a, b) => a.letter.localeCompare(b.letter));
 
+    const codeMap = await getShippingOptionCodeMap();
     const labels: WaveLabelData[] = await Promise.all(
       orders.map(async (o) => {
         try {
@@ -85,7 +86,7 @@ export async function GET(_req: NextRequest, { params }: RouteParams) {
             orderDisplayId: o.orderDisplayId,
             customerName: customerName(order),
             customerPhone: phone,
-            ...destination(order),
+            ...destination(order, codeMap),
             isCash: isCashPayment(order),
             orderTotal: order.total,
             isML: isMercadoLibreOrder(order),

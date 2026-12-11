@@ -4,6 +4,7 @@ import { audit } from '@/lib/audit';
 import { invalidateOrdersCache } from '@/lib/medusa';
 import { fulfillRemainingForOrder } from '@/lib/fulfillment';
 import { requireRole } from '@/lib/session';
+import { actorFromSession } from '@/lib/actor';
 import { errorResponse } from '@/lib/http';
 import { LockMode } from '@mikro-orm/core';
 import { findOrderSession } from '@/lib/order-session';
@@ -49,8 +50,9 @@ export async function GET(req: NextRequest) {
 // POST /api/gestion/faltantes/receive - Registrar item recibido por escaneo
 export async function POST(req: NextRequest) {
   try {
-    await requireRole('admin', 'ecommerce');
+    const authSession = await requireRole('admin', 'ecommerce');
     const em = await getEm();
+    const actor = await actorFromSession(em, authSession);
     const { orderId, barcode, sku, lineItemId } = await req.json();
 
     if (!orderId) {
@@ -144,7 +146,8 @@ export async function POST(req: NextRequest) {
           if (retry.created) {
             audit({
               action: 'item_missing',
-              userName: session.userName,
+              userName: actor.userName,
+              userId: actor.userId,
               orderId,
               orderDisplayId: session.orderDisplayId,
               details: 'Reintento de fulfillment de faltantes recibidos - Fulfillment creado en Medusa',
@@ -184,7 +187,8 @@ export async function POST(req: NextRequest) {
 
         audit({
           action: 'item_missing',
-          userName: session.userName,
+          userName: actor.userName,
+              userId: actor.userId,
           orderId,
           orderDisplayId: session.orderDisplayId,
           details: `Todos los faltantes fueron recibidos por escaneo${fulfillmentCreated ? ' - Fulfillment creado en Medusa' : ''}`,

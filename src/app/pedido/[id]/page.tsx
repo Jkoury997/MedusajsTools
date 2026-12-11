@@ -3,7 +3,10 @@ import { getOrderById, Order, LineItem, isCashPayment, isMercadoLibreOrder } fro
 import PrintButton from './PrintButton';
 import FaltanteReceiveInterface from './FaltanteReceiveInterface';
 import DeliverButton from './DeliverButton';
-import { isFactoryPickup as checkFactoryPickup } from '@/lib/shipping';
+import { classifyOrder } from '@/lib/shipping';
+import { getShippingOptionCodeMap } from '@/lib/medusa';
+import { getSession } from '@/lib/session';
+import { redirect } from 'next/navigation';
 import { getEm } from '@/lib/db';
 import { findOrderSession, isFaltanteOpen } from '@/lib/order-session';
 
@@ -102,12 +105,6 @@ function formatProvince(provinceCode: string): string {
   return provinces[provinceCode.toLowerCase()] || provinceCode;
 }
 
-// Detecta si es retiro en fábrica
-function isFactoryPickup(order: Order): boolean {
-  const methods = order.shipping_methods;
-  if (!methods || methods.length === 0) return false;
-  return checkFactoryPickup(methods[0].name);
-}
 
 // Extrae el código del producto (external_id del producto)
 function getItemCode(item: LineItem): string {
@@ -375,6 +372,10 @@ function CustomerInfo({ order }: { order: Order }) {
 }
 
 export default async function OrderDetailPage({ params, searchParams }: PageProps) {
+  // Además del control de la entrada (proxy), la ficha muestra datos de la
+  // clienta: sin sesión válida no se arma.
+  if (!(await getSession())) redirect(`/login`);
+
   const { id } = await params;
   const { type } = await searchParams;
 
@@ -585,7 +586,7 @@ export default async function OrderDetailPage({ params, searchParams }: PageProp
           orderId={order.id}
           orderDisplayId={order.display_id}
           customerName={getCustomerName(order)}
-          isFactoryPickup={isFactoryPickup(order)}
+          isFactoryPickup={classifyOrder(order, await getShippingOptionCodeMap()) === 'factory_pickup'}
           fulfillmentStatus={order.fulfillment_status || 'not_fulfilled'}
         />
 
