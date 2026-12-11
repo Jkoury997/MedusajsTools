@@ -6,6 +6,7 @@ import LogoutButton from '@/components/LogoutButton';
 import { Card, Button, Badge, Alert, Tabs, ConfirmDialog } from '@/components/ui';
 import { formatPrice } from '@/lib/format';
 import { buildWhatsAppUrl } from '@/lib/whatsapp';
+import { mensajeCredito } from '@/lib/credito-mensaje';
 
 type TabId = 'por-enviar' | 'enviados';
 
@@ -112,7 +113,7 @@ function PorEnviarCard({ order, onRefresh }: { order: OrderData; onRefresh: () =
     }
     // Fallback para sesiones antiguas sin campos estructurados.
     if (!order.session?.faltanteNotes) return null;
-    const codeMatch = order.session.faltanteNotes.match(/Voucher:\s*([\w-]+)/);
+    const codeMatch = order.session.faltanteNotes.match(/(?:Voucher|Crédito MK):\s*([\w-]+)/);
     const valueMatch = order.session.faltanteNotes.match(/Valor:\s*\$(\d+)/);
     if (!codeMatch) return null;
     return { code: codeMatch[1], value: valueMatch ? valueMatch[1] : '' };
@@ -120,6 +121,10 @@ function PorEnviarCard({ order, onRefresh }: { order: OrderData; onRefresh: () =
 
   function getVoucherMessage() {
     if (!voucherInfo) return '';
+    // Crédito MK (desde el 11/12/2026; el bot ya se lo avisa): texto del crédito.
+    if (!voucherInfo.code.startsWith('VOUCHER-')) {
+      return mensajeCredito(order.customerName, order.displayId, Number(voucherInfo.value) || 0, voucherInfo.code);
+    }
     return `Hola ${order.customerName}! Te escribimos de Marcela Koury por tu pedido #${order.displayId}. Lamentamos que algunos artículos no estuvieron disponibles. Te generamos un voucher de compensación por $${voucherInfo.value}. Tu código es: *${voucherInfo.code}* Podés usarlo en tu próxima compra. Disculpá las molestias!`;
   }
 
@@ -235,7 +240,7 @@ function PorEnviarCard({ order, onRefresh }: { order: OrderData; onRefresh: () =
         {voucherInfo && (
           <div className="mt-3 p-2.5 bg-purple-50 border border-purple-200 rounded-xl">
             <div className="flex items-center gap-1.5 mb-2">
-              <span className="text-xs font-semibold text-purple-700">Voucher: {voucherInfo.code}</span>
+              <span className="text-xs font-semibold text-purple-700">{voucherInfo.code.startsWith('VOUCHER-') ? 'Voucher' : 'Crédito MK'}: {voucherInfo.code}</span>
               {voucherInfo.value && <span className="text-xs text-purple-500">(${voucherInfo.value})</span>}
             </div>
             <div className="flex gap-1.5">

@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { api, Icon, timeAgo, sum, useToast, Toast } from '../olas/_shared';
 import { formatPrice } from '@/lib/format';
 import { buildWhatsAppUrl } from '@/lib/whatsapp';
+import { mensajeCredito } from '@/lib/credito-mensaje';
 
 // ---------- Tipos (subset de /api/gestion?tab=faltantes) ----------
 interface MissingItem {
@@ -35,12 +36,19 @@ interface FaltanteOrder {
   session: FaltanteSession | null;
 }
 
+interface Aviso {
+  estado: string;
+  mensaje: string;
+}
 interface VoucherResult {
   code: string;
   value: number;
   name: string;
   phone: string;
   displayId: number;
+  /** 'credito' = Crédito MK de Medusa (avisado por el bot); 'promo' = voucher viejo. */
+  tipo: 'credito' | 'promo';
+  avisos: { email: Aviso; whatsapp: Aviso } | null;
 }
 
 // ---------- Íconos locales ----------
@@ -67,8 +75,9 @@ function itemAttrs(it: MissingItem): string {
   return [it.color, it.size].filter(Boolean).join(' · ');
 }
 
-function voucherMessage(name: string, displayId: number, value: number, code: string): string {
-  return `Hola ${name}! Te escribimos de Marcela Koury por tu pedido #${displayId}. Lamentamos que algunos artículos no estuvieron disponibles. Te generamos un voucher de compensación por $${value}. Tu código es: *${code}* Podés usarlo en tu próxima compra. Disculpá las molestias!`;
+function voucherMessage(r: VoucherResult): string {
+  if (r.tipo === 'credito') return mensajeCredito(r.name, r.displayId, r.value, r.code);
+  return `Hola ${r.name}! Te escribimos de Marcela Koury por tu pedido #${r.displayId}. Lamentamos que algunos artículos no estuvieron disponibles. Te generamos un voucher de compensación por $${r.value}. Tu código es: *${r.code}* Podés usarlo en tu próxima compra. Disculpá las molestias!`;
 }
 
 export default function FaltantesPage() {
@@ -146,6 +155,8 @@ export default function FaltantesPage() {
         giftCard: { code: string; value: number };
         customer?: { name: string; phone: string };
         orderDisplayId: number;
+        tipo?: 'credito' | 'promo';
+        avisos?: { email: Aviso; whatsapp: Aviso } | null;
       }>('/api/gestion/faltantes/voucher', {
         method: 'POST',
         body: { orderId: sheet.order.id, value: num, notes },
@@ -156,6 +167,8 @@ export default function FaltantesPage() {
         name: data.customer?.name || sheet.order.customerName,
         phone: data.customer?.phone || sheet.order.customerPhone || '',
         displayId: data.orderDisplayId,
+        tipo: data.tipo === 'promo' ? 'promo' : data.giftCard.code.startsWith('VOUCHER-') ? 'promo' : 'credito',
+        avisos: data.avisos ?? null,
       });
       load();
     } catch (e) {
@@ -191,7 +204,7 @@ export default function FaltantesPage() {
 
         {orders && orders.length > 0 && (
           <p className="muted" style={{ margin: 0, fontSize: 13 }}>
-            Pedidos completados con faltante. Resolvé cada uno: esperá la reposición o entregá un voucher por la diferencia.
+            Pedidos completados con faltante. Resolvé cada uno: esperá la reposición o dale a la clienta un Crédito MK por la diferencia.
           </p>
         )}
 
@@ -250,7 +263,7 @@ export default function FaltantesPage() {
                   </button>
                 )}
                 <button className="btn btn-primary" style={{ flex: 1, gap: 7 }} onClick={() => openVoucher(order)}>
-                  <TicketIcon /> Voucher
+                  <TicketIcon /> Crédito MK
                 </button>
               </div>
             </div>
@@ -291,8 +304,8 @@ export default function FaltantesPage() {
           <div className="sheet" onClick={(e) => e.stopPropagation()}>
             {!voucherResult ? (
               <>
-                <h4>Crear voucher</h4>
-                <p>Pedido <b>#{sheet.order.displayId}</b> · {sheet.order.customerName}. Se emite un voucher por la diferencia y el pedido pasa a “Por enviar”.</p>
+                <h4>Dar Crédito MK</h4>
+                <p>Pedido <b>#{sheet.order.displayId}</b> · {sheet.order.customerName}. La clienta recibe un Crédito MK por la diferencia (lo usa solo ella, vence en 6 meses), se lo avisamos por email y WhatsApp, y el pedido pasa a “Por enviar”.</p>
                 {(sheet.order.session?.missingItems || []).some((i) => i.unitPrice) && (
                   <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 11, padding: '10px 12px', marginBottom: 14 }}>
                     {(sheet.order.session?.missingItems || []).map((it, i) => (
@@ -305,7 +318,7 @@ export default function FaltantesPage() {
                     ))}
                   </div>
                 )}
-                <label style={{ display: 'block', fontSize: 12, fontWeight: 800, color: '#4b5563', marginBottom: 6, textTransform: 'uppercase', letterSpacing: '.04em' }}>Valor del voucher</label>
+                <label style={{ display: 'block', fontSize: 12, fontWeight: 800, color: '#4b5563', marginBottom: 6, textTransform: 'uppercase', letterSpacing: '.04em' }}>Valor del crédito</label>
                 <div style={{ position: 'relative', marginBottom: 14 }}>
                   <span style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)', color: '#9ca3af', fontWeight: 800, fontSize: 18 }}>$</span>
                   <input
@@ -322,12 +335,12 @@ export default function FaltantesPage() {
                   rows={2}
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Notas (opcional): cliente avisado por WhatsApp…"
+                  placeholder="Notas (opcional)"
                 />
                 <div className="row gap8" style={{ marginTop: 14 }}>
                   <button className="btn btn-secondary" style={{ flex: 1 }} onClick={closeSheet} disabled={submitting}>Cancelar</button>
                   <button className="btn btn-primary" style={{ flex: 1.4 }} onClick={submitVoucher} disabled={submitting || !value || Number(value) <= 0}>
-                    {submitting ? 'Creando…' : `Crear voucher ${value ? formatPrice(Number(value)) : ''}`}
+                    {submitting ? 'Creando…' : `Dar crédito ${value ? formatPrice(Number(value)) : ''}`}
                   </button>
                 </div>
               </>
@@ -337,23 +350,32 @@ export default function FaltantesPage() {
                   <div style={{ width: 56, height: 56, borderRadius: 999, background: 'var(--ok)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 10px' }}>
                     <Icon name="check" style={{ width: 28, height: 28, strokeWidth: 3 }} />
                   </div>
-                  <h4 style={{ marginBottom: 2 }}>Voucher creado</h4>
+                  <h4 style={{ marginBottom: 2 }}>{voucherResult.tipo === 'credito' ? 'Crédito MK creado' : 'Voucher creado'}</h4>
                 </div>
+                {voucherResult.avisos && (
+                  <div style={{ fontSize: 13, color: '#374151', marginBottom: 12, lineHeight: 1.45 }}>
+                    <div>📱 {voucherResult.avisos.whatsapp.mensaje}</div>
+                    <div>✉️ {voucherResult.avisos.email.mensaje}</div>
+                  </div>
+                )}
                 <div style={{ background: 'var(--pink-50)', border: '1px solid var(--pink-100)', borderRadius: 14, padding: 16, textAlign: 'center', marginBottom: 14 }}>
                   <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--pink-fg)', textTransform: 'uppercase', letterSpacing: '.05em', marginBottom: 4 }}>Código</div>
                   <div style={{ fontSize: 24, fontFamily: 'ui-monospace, monospace', fontWeight: 800, color: 'var(--pink-fg)', letterSpacing: '.06em' }}>{voucherResult.code}</div>
                   <div style={{ fontSize: 16, fontWeight: 800, marginTop: 4 }}>{formatPrice(voucherResult.value)}</div>
                 </div>
-                <a
-                  className="btn btn-success btn-block"
-                  href={voucherResult.phone
-                    ? buildWhatsAppUrl(voucherResult.phone, voucherMessage(voucherResult.name, voucherResult.displayId, voucherResult.value, voucherResult.code))
-                    : `https://wa.me/?text=${encodeURIComponent(voucherMessage(voucherResult.name, voucherResult.displayId, voucherResult.value, voucherResult.code))}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  <WhatsIcon /> {voucherResult.phone ? 'Enviar por WhatsApp' : 'Abrir WhatsApp'}
-                </a>
+                {/* Mandarlo a mano solo si el bot no se lo mandó. */}
+                {voucherResult.avisos?.whatsapp.estado !== 'enviado' && (
+                  <a
+                    className="btn btn-success btn-block"
+                    href={voucherResult.phone
+                      ? buildWhatsAppUrl(voucherResult.phone, voucherMessage(voucherResult))
+                      : `https://wa.me/?text=${encodeURIComponent(voucherMessage(voucherResult))}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <WhatsIcon /> {voucherResult.phone ? 'Enviar por WhatsApp' : 'Abrir WhatsApp'}
+                  </a>
+                )}
                 <button className="btn btn-secondary btn-block" style={{ marginTop: 10 }} onClick={closeSheet}>Cerrar</button>
               </>
             )}

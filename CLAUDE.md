@@ -28,6 +28,7 @@ le avisa a la clienta) → entrega en fábrica. El admin de Medusa abre
   shipment): con `withLock` de `lib/lock.ts`. Cerrar una ola dos veces a la vez
   despachaba el mismo pedido dos veces y dejaba reservas de stock colgadas
   (ver `services/stock-control` en medusa).
+- **Faltantes → Crédito MK** (desde el 11/12/2026, Jorge: "¿Querés que el voucher pase a ser crédito MK en lugar de un código? si"): `api/gestion/faltantes/voucher` le pide a Medusa `POST /admin/orders/:id/credito-faltante` (`lib/credito-faltante.ts`) y Medusa emite el crédito personal y lo avisa por email y WhatsApp (bot, plantilla `credito_faltante`). La app solo muestra el resultado de cada aviso; el botón de WhatsApp a mano (`lib/credito-mensaje.ts`) aparece solo si el del bot no salió. Si Medusa todavía no tiene la ruta (404 sin "No encontramos el pedido."), cae al voucher de promoción de siempre. Un código que empieza con `VOUCHER-` es un voucher viejo; si no, es un Crédito MK.
 - **Vouchers** (`lib/voucher.ts`): un solo uso (`limit: 1`), vencimiento (campaña
   con `ends_at`) e IVA incluido (`is_tax_inclusive`). El valor se calcula con lo
   que la clienta pagó con IVA. No se atan al email (Medusa compara letra por
@@ -53,6 +54,12 @@ le avisa a la clienta) → entrega en fábrica. El admin de Medusa abre
   11/12/2026).
 
 ## Bitácora
+- **2026-12-11** — El faltante se compensa con Crédito MK (Claude, rama
+  `claude/project-thread-2metjf`): NUEVOS `lib/credito-faltante.ts` y
+  `lib/credito-mensaje.ts`; la ruta del voucher pide el crédito a Medusa
+  (medusa #947) y cae al voucher de promoción si Medusa no tiene la ruta;
+  Faltantes, Gestión y Despacho dicen "Crédito MK". Probado contra un Medusa de
+  mentira (crédito, monto de más, sin ruta). PR #__MT__.
 - **2026-12-11** — Revisión completa y arreglos (Claude, rama
   `claude/project-thread-2metjf`): vouchers de un solo uso con vencimiento e
   IVA incluido + botón en Admin → Faltantes para proteger los viejos; Next
