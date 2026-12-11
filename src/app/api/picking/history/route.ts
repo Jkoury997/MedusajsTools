@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getEm } from '@/lib/db';
 import { PickingSession } from '@/lib/entities';
+import { loadWaveStats, orderIdsFromWaves } from '@/lib/wave-stats';
 
 // GET /api/picking/history - Obtener historial de pickings con métricas completas
 export async function GET(req: NextRequest) {
@@ -32,7 +33,7 @@ export async function GET(req: NextRequest) {
       if (dateTo) dateMatch.completedAt.$lte = new Date(dateTo + 'T23:59:59.999Z');
     }
 
-    const [sessions, total, completedSessions, cancelledSessions] = await Promise.all([
+    const [sessions, total, allCompletedSessions, cancelledSessions] = await Promise.all([
       // 1. Sesiones paginadas
       em.find(PickingSession, query, {
         orderBy: { completedAt: 'DESC' },
@@ -50,6 +51,21 @@ export async function GET(req: NextRequest) {
       // 5. Sesiones canceladas del período
       em.find(PickingSession, { status: 'cancelled', ...dateMatch }, { populate: ['user'] }),
     ]);
+
+    // Los pedidos de una ola se guardan al cerrarla como sesiones "completadas"
+    // sin duración y a nombre de quien cerró: no se miden acá (darían 0 s y le
+    // sumarían toda la ola a una persona). Las olas se miden aparte, enteras.
+    const fromDate = dateFrom ? new Date(dateFrom) : null;
+    const toDate = dateTo ? new Date(dateTo + 'T23:59:59.999Z') : null;
+    const [waveOrderIds, waveStats] = await Promise.all([
+      orderIdsFromWaves(em, [...allCompletedSessions.map((s) => s.orderId), ...sessions.map((s) => s.orderId)]),
+      loadWaveStats(em, fromDate, toDate),
+    ]);
+    // (Una sesión del flujo individual de un pedido que después pasó por una ola
+    // tiene su duración: esa sí se mide.)
+    const isFromWave = (s: { orderId: string; durationSeconds?: number | null }) =>
+      waveOrderIds.has(s.orderId) && s.durationSeconds == null;
+    const completedSessions = allCompletedSessions.filter((s) => !isFromWave(s));
 
     // 3. Stats globales del período (solo completados) - agregación en JS
     const globalStats = completedSessions.length > 0 ? [completedSessions.reduce(
@@ -245,6 +261,57 @@ export async function GET(req: NextRequest) {
       }
     }
 
+    // Lo de las olas, por persona: se suma a su fila (o crea una si solo trabajó en olas).
+    const pickerRows = pickerDetails.map((p) => ({
+      ...p,
+      wavesPicked: 0,
+      waveUnitsPicked: 0,
+      wavePickSeconds: 0,
+      wavesSorted: 0,
+      waveUnitsSorted: 0,
+      waveSortSeconds: 0,
+    }));
+    for (const w of waveStats.perPerson) {
+      let row = pickerRows.find((p) => p.userId === w.userId) || pickerRows.find((p) => p.userName === w.userName);
+      if (!row) {
+        row = {
+          userId: w.userId,
+          userName: w.userName,
+          completedOrders: 0,
+          cancelledOrders: 0,
+          totalOrders: 0,
+          cancelRate: 0,
+          totalItemsPicked: 0,
+          totalItemsRequired: 0,
+          accuracy: 100,
+          totalDurationSeconds: 0,
+          avgDurationSeconds: 0,
+          minDurationSeconds: 0,
+          maxDurationSeconds: 0,
+          avgItemsPerOrder: 0,
+          avgSecondsPerItem: 0,
+          firstPickAt: null as unknown as Date,
+          lastPickAt: null as unknown as Date,
+          wavesPicked: 0,
+          waveUnitsPicked: 0,
+          wavePickSeconds: 0,
+          wavesSorted: 0,
+          waveUnitsSorted: 0,
+          waveSortSeconds: 0,
+        };
+        pickerRows.push(row);
+      }
+      row.wavesPicked = w.wavesPicked;
+      row.waveUnitsPicked = w.unitsPicked;
+      row.wavePickSeconds = w.pickSeconds;
+      row.wavesSorted = w.wavesSorted;
+      row.waveUnitsSorted = w.unitsSorted;
+      row.waveSortSeconds = w.sortSeconds;
+    }
+    pickerRows.sort(
+      (a, b) => b.totalItemsPicked + b.waveUnitsPicked - (a.totalItemsPicked + a.waveUnitsPicked),
+    );
+
     return NextResponse.json({
       success: true,
       sessions: sessions.map(s => ({
@@ -257,6 +324,7 @@ export async function GET(req: NextRequest) {
         startedAt: s.startedAt,
         completedAt: s.completedAt,
         durationSeconds: s.durationSeconds,
+        fromWave: isFromWave(s),
         totalRequired: s.totalRequired,
         totalPicked: s.totalPicked,
         cancelReason: s.cancelReason,
@@ -281,7 +349,10 @@ export async function GET(req: NextRequest) {
         ),
       },
       // Stats por picker
-      pickerStats: pickerDetails,
+      pickerStats: pickerRows,
+      // Olas cerradas en el período, medidas enteras (ver lib/wave-stats.ts)
+      waveStats: waveStats.summary,
+      waves: waveStats.waves,
       // Backwards compat
       todayStats: {
         completedCount: gs.count,
