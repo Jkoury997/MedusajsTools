@@ -4,6 +4,8 @@ import { User, PickingSession } from '@/lib/entities';
 import { audit } from '@/lib/audit';
 import { hashPin, pinLookupHashes, encryptPin } from '@/lib/pin';
 import { requireRole } from '@/lib/session';
+import { actorFromSession } from '@/lib/actor';
+import { normalizeRole, isAdminPin } from '@/lib/user-roles';
 import { errorResponse } from '@/lib/http';
 
 interface RouteParams {
@@ -72,8 +74,9 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
 // PUT /api/picking/users/:userId - Actualizar usuario
 export async function PUT(req: NextRequest, { params }: RouteParams) {
   try {
-    await requireRole('admin');
+    const session = await requireRole('admin');
     const em = await getEm();
+    const actor = await actorFromSession(em, session);
     const { userId } = await params;
     const { name, pin, active, role } = await req.json();
 
@@ -97,7 +100,7 @@ export async function PUT(req: NextRequest, { params }: RouteParams) {
         );
       }
       const existing = await em.findOne(User, { pin: { $in: pinLookupHashes(pin) }, id: { $ne: userId } });
-      if (existing) {
+      if (existing || isAdminPin(pin)) {
         return NextResponse.json(
           { success: false, error: 'Este PIN ya está en uso' },
           { status: 400 }
@@ -112,8 +115,8 @@ export async function PUT(req: NextRequest, { params }: RouteParams) {
     }
 
     if (role !== undefined) {
-      // Ya no hay tiendas: solo picker o ecommerce.
-      updateData.role = role === 'ecommerce' ? 'ecommerce' : 'picker';
+      // Ya no hay tiendas: picker, ecommerce o admin.
+      updateData.role = normalizeRole(role);
     }
 
     const user = await em.findOne(User, { id: userId });
@@ -132,7 +135,8 @@ export async function PUT(req: NextRequest, { params }: RouteParams) {
     const pinChanged = 'pin' in updateData;
     audit({
       action: 'user_update',
-      userName: 'Admin',
+      userName: actor.userName,
+      userId: actor.userId,
       details: `Usuario actualizado: ${user.name}${changes ? ` (${changes})` : ''}${pinChanged ? ' (PIN cambiado)' : ''}`,
       metadata: { targetUserId: userId, targetUserName: user.name, changes: Object.keys(updateData) },
     });
@@ -147,8 +151,9 @@ export async function PUT(req: NextRequest, { params }: RouteParams) {
 // DELETE /api/picking/users/:userId - Eliminar usuario
 export async function DELETE(req: NextRequest, { params }: RouteParams) {
   try {
-    await requireRole('admin');
+    const session = await requireRole('admin');
     const em = await getEm();
+    const actor = await actorFromSession(em, session);
     const { userId } = await params;
 
     // Verificar que no tenga sesiones de picking activas
@@ -177,7 +182,8 @@ export async function DELETE(req: NextRequest, { params }: RouteParams) {
 
     audit({
       action: 'user_delete',
-      userName: 'Admin',
+      userName: actor.userName,
+      userId: actor.userId,
       details: `Usuario eliminado: ${user.name}`,
       metadata: { deletedUserId: userId, deletedUserName: user.name },
     });

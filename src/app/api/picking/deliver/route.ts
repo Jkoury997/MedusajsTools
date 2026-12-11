@@ -2,20 +2,23 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getEm } from '@/lib/db';
 import { User, StoreDelivery } from '@/lib/entities';
 import { audit } from '@/lib/audit';
-import { medusaRequest, invalidateOrdersCache } from '@/lib/medusa';
-import { isFactoryPickup } from '@/lib/shipping';
+import { medusaRequest, invalidateOrdersCache, getShippingOptionCodeMap } from '@/lib/medusa';
+import { classifyMethod } from '@/lib/shipping';
 import { requireSession } from '@/lib/session';
+import { identifyByPin } from '@/lib/pin-auth';
+import { getClientIp, isLoginBlocked, registerFailedLogin, blockedMessage } from '@/lib/rate-limit';
 import { errorResponse } from '@/lib/http';
 
 // POST /api/picking/deliver - Marcar como entregado un pedido de retiro en fábrica
 export async function POST(req: NextRequest) {
   try {
-    // Requiere sesión válida (estación logueada). El actor concreto puede venir
-    // del body (picker identificado por PIN en una estación compartida) o, si no,
-    // ser el propio titular de la sesión.
-    const session = await requireSession();
+    // Requiere sesión válida (estación logueada) y el PIN de quien entrega: en
+    // una estación compartida el que entrega puede no ser el titular de la
+    // sesión. El PIN se valida ACÁ (antes el navegador mandaba un userId que
+    // cualquiera podía cambiar).
+    await requireSession();
     const em = await getEm();
-    const { orderId, orderDisplayId, userId: bodyUserId } = await req.json();
+    const { orderId, orderDisplayId, pin } = await req.json();
 
     if (!orderId) {
       return NextResponse.json(
@@ -24,23 +27,18 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const actingId: string = bodyUserId || session.userId;
-
-    // Validar actor: acepta ecommerce, picker o admin
-    let userName = 'Admin';
-    let actorRef: User | undefined;
-
-    if (actingId !== 'admin') {
-      const user = await em.findOne(User, { id: actingId });
-      if (!user || !user.active || (user.role !== 'picker' && user.role !== 'ecommerce')) {
-        return NextResponse.json(
-          { success: false, error: 'Usuario no autorizado' },
-          { status: 401 }
-        );
-      }
-      userName = user.name;
-      actorRef = user;
+    const ip = getClientIp(req);
+    const limited = await isLoginBlocked(em, ip);
+    if (limited.blocked) {
+      return NextResponse.json({ success: false, error: blockedMessage(limited) }, { status: 429 });
     }
+    const who = await identifyByPin(em, pin);
+    if (!who) {
+      await registerFailedLogin(em, ip, 'entrega en fábrica');
+      return NextResponse.json({ success: false, error: 'PIN incorrecto' }, { status: 401 });
+    }
+    const userName = who.name;
+    const actorRef: User | undefined = who.user;
 
     // Verificar que no se haya entregado ya
     const existing = await em.findOne(StoreDelivery, { orderId });
@@ -66,7 +64,7 @@ export async function POST(req: NextRequest) {
       const method = methods[0];
 
       // Esta entrega es solo para retiro en fábrica (ya no hay tiendas).
-      if (!isFactoryPickup(method?.name)) {
+      if (classifyMethod(method, await getShippingOptionCodeMap()) !== 'factory_pickup') {
         return NextResponse.json(
           { success: false, error: 'Solo se pueden entregar pedidos de retiro en fábrica' },
           { status: 403 }

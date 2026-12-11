@@ -3,11 +3,14 @@ import { medusaRequest, invalidateOrdersCache } from '@/lib/medusa';
 import { audit } from '@/lib/audit';
 import { requireRole } from '@/lib/session';
 import { errorResponse } from '@/lib/http';
+import { getEm } from '@/lib/db';
+import { actorFromSession } from '@/lib/actor';
 
 // POST /api/gestion/deliver - Marcar pedido como entregado
 export async function POST(req: NextRequest) {
   try {
-    await requireRole('admin', 'ecommerce');
+    const session = await requireRole('admin', 'ecommerce');
+    const actor = await actorFromSession(await getEm(), session);
     const { orderId, orderDisplayId } = await req.json();
 
     if (!orderId) {
@@ -58,7 +61,8 @@ export async function POST(req: NextRequest) {
 
     audit({
       action: 'order_deliver',
-      userName: 'Gestión',
+      userName: actor.userName,
+      userId: actor.userId,
       orderId,
       orderDisplayId: orderDisplayId || 0,
       details: `Pedido #${orderDisplayId || orderId} marcado como entregado`,

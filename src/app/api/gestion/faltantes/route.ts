@@ -4,6 +4,7 @@ import { audit } from '@/lib/audit';
 import { invalidateOrdersCache } from '@/lib/medusa';
 import { fulfillRemainingForOrder } from '@/lib/fulfillment';
 import { requireRole } from '@/lib/session';
+import { actorFromSession } from '@/lib/actor';
 import { errorResponse } from '@/lib/http';
 import { LockMode } from '@mikro-orm/core';
 import { findOrderSession, isFaltanteClosed } from '@/lib/order-session';
@@ -11,8 +12,9 @@ import { findOrderSession, isFaltanteClosed } from '@/lib/order-session';
 // POST /api/gestion/faltantes - Resolver faltante
 export async function POST(req: NextRequest) {
   try {
-    await requireRole('admin', 'ecommerce');
+    const authSession = await requireRole('admin', 'ecommerce');
     const em = await getEm();
+    const actor = await actorFromSession(em, authSession);
     const { orderId, resolution, notes } = await req.json();
 
     if (!orderId || !resolution) {
@@ -93,7 +95,8 @@ export async function POST(req: NextRequest) {
 
       audit({
         action: 'item_missing',
-        userName: session.userName,
+        userName: actor.userName,
+              userId: actor.userId,
         orderId,
         orderDisplayId: session.orderDisplayId,
         details: `Faltante resuelto: ${resolutionLabels[resolution]}${notes ? ` - ${notes}` : ''}${fulfillmentCreated ? ' - Fulfillment creado' : ''}`,

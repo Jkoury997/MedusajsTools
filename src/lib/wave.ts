@@ -5,7 +5,7 @@
  * en la mesa (put-to-wall). Convive con el flujo individual.
  */
 import { getPaidOrders, getShippingOptionCodeMap, getVariantDetails } from './medusa';
-import { classifyShippingName, type ShippingCategory } from './shipping';
+import { classifyShippingName, classifyShippingCode, type ShippingCategory } from './shipping';
 import { config } from './config';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { PickingWave, type WaveStatus } from './entities';
@@ -118,26 +118,6 @@ function isWaveGroup(value: string): value is WaveGroup {
 }
 
 /**
- * Mapa por defecto `type.code` (de la shipping option de Medusa) → grupo.
- * Fuente estable y semántica: opciones nuevas que reusen un code conocido (p.
- * ej. otro "Envío Rápido" con `fast_shipping`) caen solas en su grupo. Se puede
- * extender/pisar por env (`SHIPPING_TYPE_GROUPS`) sin tocar código.
- */
-const CODE_GROUP_DEFAULT: Record<string, WaveGroup> = {
-  fast_shipping: 'express',
-  shipping_address_classic: 'correo',
-  correo_pickup: 'correo',
-  via_cargo_customer: 'via_cargo',
-  express_shipping_customer: 'expreso_cliente',
-  pickup_factory: 'factory_pickup',
-};
-
-/** Mapa code→grupo efectivo: default incorporado pisado por el override de env. */
-function codeGroups(): Record<string, string> {
-  return { ...CODE_GROUP_DEFAULT, ...config.shippingTypeGroups };
-}
-
-/**
  * Grupo de prioridad de un pedido. Orden de fuentes:
  *   1. Override exacto por `shipping_option_id` (env `SHIPPING_OPTION_GROUPS`).
  *   2. `type.code` de la shipping option (default incorporado + env).
@@ -155,12 +135,12 @@ export function waveGroup(order: WaveOrderSource): WaveGroup {
     if (mapped && isWaveGroup(mapped)) return mapped;
   }
 
-  // 2. Categoría estable por type.code.
+  // 2. Categoría estable por type.code (mapa compartido en shipping.ts).
   const code = method?.shipping_option?.type?.code;
-  if (code) {
-    const mapped = codeGroups()[code];
-    if (mapped && isWaveGroup(mapped)) return mapped;
-  }
+  const override = code ? config.shippingTypeGroups[code] : undefined; // admite 'mercado_libre'
+  if (override && isWaveGroup(override)) return override;
+  const byCode = classifyShippingCode(code);
+  if (byCode && isWaveGroup(byCode)) return byCode;
 
   // 3/4/5. Fallbacks por nombre / canal.
   const category: ShippingCategory = classifyShippingName(method?.name);

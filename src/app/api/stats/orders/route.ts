@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getAllPaidOrders } from '@/lib/medusa';
+import { getAllPaidOrders, getShippingOptionCodeMap } from '@/lib/medusa';
 import { classifyOrder, type ShippingCategory } from '@/lib/shipping';
 
 // Mapa: categoría dinámica → clave de salida (se mantienen las claves históricas
@@ -17,7 +17,7 @@ const CATEGORY_TO_KEY: Record<ShippingCategory, string> = {
 // GET /api/stats/orders - Stats de órdenes desde Medusa
 export async function GET() {
   try {
-    const orders = await getAllPaidOrders();
+    const [orders, codeMap] = await Promise.all([getAllPaidOrders(), getShippingOptionCodeMap()]);
 
     // Contadores por fulfillment status
     const byFulfillmentStatus: Record<string, number> = {
@@ -49,8 +49,8 @@ export async function GET() {
         byFulfillmentStatus[fStatus] = (byFulfillmentStatus[fStatus] || 0) + 1;
       }
 
-      // Shipping method (clasificado por el nombre del método de envío)
-      const shippingKey = CATEGORY_TO_KEY[classifyOrder(order)];
+      // Shipping method (por el tipo de la opción de envío y, si no, por el nombre)
+      const shippingKey = CATEGORY_TO_KEY[classifyOrder(order, codeMap)];
       byShippingMethod[shippingKey]++;
     }
 

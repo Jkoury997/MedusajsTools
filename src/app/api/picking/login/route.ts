@@ -1,110 +1,60 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getEm } from '@/lib/db';
-import { User } from '@/lib/entities';
 import { audit } from '@/lib/audit';
-import { hashPin, pinLookupHashes, isLegacyStored, encryptPin } from '@/lib/pin';
 import { createSessionToken, SESSION_DURATION } from '@/lib/auth';
-import { getClientIp, isRateLimited, registerFailedAttempt, clearRateLimit } from '@/lib/rate-limit';
+import { identifyByPin } from '@/lib/pin-auth';
+import { getClientIp, isLoginBlocked, registerFailedLogin, blockedMessage } from '@/lib/rate-limit';
 
-const ADMIN_PIN = process.env.ADMIN_PIN;
-
-if (!ADMIN_PIN) {
-  console.warn('[Security] ADMIN_PIN no configurado en .env. Login admin deshabilitado.');
+if (!process.env.ADMIN_PIN) {
+  console.warn('[Security] ADMIN_PIN no configurado. El PIN maestro de admin está deshabilitado.');
 }
 
 // POST /api/picking/login - Login con PIN
 export async function POST(req: NextRequest) {
   try {
-    // Rate limiting anti brute-force: bloquea por IP tras varios intentos
-    // FALLIDOS (los logins exitosos no cuentan; ver rate-limit.ts).
-    const ip = getClientIp(req);
-    const rlKey = `login:${ip}`;
-    const limited = isRateLimited(rlKey);
-    if (limited.blocked) {
-      return NextResponse.json(
-        { success: false, error: `Demasiados intentos. Reintenta en ${Math.ceil((limited.retryAfterSeconds || 0) / 60)} minutos.` },
-        { status: 429 }
-      );
-    }
-
     const em = await getEm();
+    const ip = getClientIp(req);
+
+    // Límite de PIN fallidos (en la base: vale para todas las instancias de Vercel).
+    const limited = await isLoginBlocked(em, ip);
+    if (limited.blocked) {
+      return NextResponse.json({ success: false, error: blockedMessage(limited) }, { status: 429 });
+    }
+
     const { pin } = await req.json();
+    if (typeof pin !== 'string' || pin.length < 4) {
+      return NextResponse.json({ success: false, error: 'PIN requerido (4-6 dígitos)' }, { status: 400 });
+    }
 
-    // Detectar si es HTTPS para cookie secure
+    const who = await identifyByPin(em, pin);
+    if (!who) {
+      await registerFailedLogin(em, ip, 'login');
+      return NextResponse.json({ success: false, error: 'PIN incorrecto' }, { status: 401 });
+    }
+
     const isSecure = req.headers.get('x-forwarded-proto') === 'https' || req.url.startsWith('https');
-
-    if (!pin || pin.length < 4) {
-      return NextResponse.json(
-        { success: false, error: 'PIN requerido (4-6 dígitos)' },
-        { status: 400 }
-      );
-    }
-
-    // Verificar si es admin
-    if (ADMIN_PIN && pin === ADMIN_PIN) {
-      const token = createSessionToken('admin', 'admin');
-      const response = NextResponse.json({ success: true, user: { name: 'Admin', role: 'admin' } });
-      response.cookies.set('picking-session', token, {
-        httpOnly: true,
-        secure: isSecure,
-        sameSite: 'lax',
-        maxAge: SESSION_DURATION / 1000,
-        path: '/',
-      });
-      clearRateLimit(rlKey);
-      audit({ action: 'login', userName: 'Admin', details: 'Login como admin' });
-      return response;
-    }
-
-    // Verificar si es picker o encargado de eCommerce (lookup determinístico:
-    // HMAC nuevo o sha256 legacy). Los usuarios viejos de tienda no entran.
-    const user = await em.findOne(User, {
-      pin: { $in: pinLookupHashes(pin) },
-      role: { $in: ['picker', 'ecommerce'] },
-      active: true,
+    const token = createSessionToken(who.userId, who.role);
+    const response = NextResponse.json({
+      success: true,
+      user: { id: who.userId, name: who.name, role: who.role },
     });
-    if (user) {
-      // Migración lazy: re-hashear legacy a HMAC y guardar el PIN cifrado
-      // (para que el admin pueda verlo) si todavía no lo tiene.
-      let needFlush = false;
-      if (isLegacyStored(user.pin, pin)) {
-        user.pin = hashPin(pin);
-        needFlush = true;
-      }
-      if (!user.pinEnc) {
-        user.pinEnc = encryptPin(pin);
-        needFlush = true;
-      }
-      if (needFlush) await em.flush();
-      const token = createSessionToken(user.id, user.role);
-      const response = NextResponse.json({
-        success: true,
-        user: { id: user.id, name: user.name, role: user.role },
-        requirePinChange: pin.length < 6,
-      });
-      response.cookies.set('picking-session', token, {
-        httpOnly: true,
-        secure: isSecure,
-        sameSite: 'lax',
-        maxAge: SESSION_DURATION / 1000,
-        path: '/',
-      });
-      clearRateLimit(rlKey);
-      audit({ action: 'login', userName: user.name, userId: user.id, details: `Login como ${user.role}` });
-      return response;
-    }
-
-    registerFailedAttempt(rlKey);
-    return NextResponse.json(
-      { success: false, error: 'PIN incorrecto' },
-      { status: 401 }
-    );
+    response.cookies.set('picking-session', token, {
+      httpOnly: true,
+      secure: isSecure,
+      sameSite: 'lax',
+      maxAge: SESSION_DURATION / 1000,
+      path: '/',
+    });
+    audit({
+      action: 'login',
+      userName: who.name,
+      userId: who.user ? who.userId : undefined,
+      details: `Login como ${who.role}`,
+    });
+    return response;
   } catch (error) {
     console.error('[login] Error:', error);
-    return NextResponse.json(
-      { success: false, error: 'Error del servidor' },
-      { status: 500 }
-    );
+    return NextResponse.json({ success: false, error: 'Error del servidor' }, { status: 500 });
   }
 }
 

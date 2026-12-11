@@ -9,7 +9,7 @@ interface PickingUser {
   name: string;
   active: boolean;
   /** 'store' = usuario viejo de tienda (ya no hay tiendas; no puede entrar). */
-  role?: 'picker' | 'store' | 'ecommerce';
+  role?: 'picker' | 'store' | 'ecommerce' | 'admin';
   /** PIN en claro (solo lo devuelve la API a un admin). null = aún no visible. */
   pin?: string | null;
   createdAt: string;
@@ -41,7 +41,7 @@ export default function AdminUsuariosPage() {
   const [name, setName] = useState('');
   const [pin, setPin] = useState('');
   const [active, setActive] = useState(true);
-  const [role, setRole] = useState<'picker' | 'ecommerce'>('picker');
+  const [role, setRole] = useState<'picker' | 'ecommerce' | 'admin'>('picker');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [success, setSuccess] = useState('');
@@ -112,7 +112,7 @@ export default function AdminUsuariosPage() {
     setPin('');
     setActive(user.active);
     // Un usuario viejo de tienda se edita como picker (el admin elige el tipo).
-    setRole(user.role === 'ecommerce' ? 'ecommerce' : 'picker');
+    setRole(user.role === 'ecommerce' || user.role === 'admin' ? user.role : 'picker');
     setError('');
     setSuccess('');
     setShowForm(true);
@@ -272,7 +272,20 @@ export default function AdminUsuariosPage() {
                   >
                     eCommerce
                   </Button>
+                  <Button
+                    type="button"
+                    fullWidth
+                    variant={role === 'admin' ? 'primary' : 'secondary'}
+                    onClick={() => setRole('admin')}
+                  >
+                    Admin
+                  </Button>
                 </div>
+                {role === 'admin' && (
+                  <p className="text-xs text-gray-500 mt-1">
+                    Entra a todo, como el PIN de admin, pero el historial queda con su nombre.
+                  </p>
+                )}
                 {role === 'ecommerce' && (
                   <p className="text-xs text-gray-500 mt-1">
                     Accede a toda la sección Gestión (faltantes, vouchers, envíos) sin permisos de admin.
@@ -345,7 +358,7 @@ export default function AdminUsuariosPage() {
                     <div className="flex items-center justify-between mb-2">
                       <div className="flex items-center gap-2">
                         <div className={`w-10 h-10 rounded-full flex items-center justify-center text-white font-bold ${
-                          !user.active || user.role === 'store' ? 'bg-gray-400' : user.role === 'ecommerce' ? 'bg-purple-500' : 'bg-brand-500'
+                          !user.active || user.role === 'store' ? 'bg-gray-400' : user.role === 'admin' ? 'bg-gray-900' : user.role === 'ecommerce' ? 'bg-purple-500' : 'bg-brand-500'
                         }`}>
                           {user.role === 'store' ? '🏪' : user.name.charAt(0).toUpperCase()}
                         </div>
@@ -356,7 +369,7 @@ export default function AdminUsuariosPage() {
                               {user.active ? 'Activo' : 'Inactivo'}
                             </Badge>
                             <Badge tone={user.role === 'store' ? 'gray' : user.role === 'ecommerce' ? 'purple' : 'info'}>
-                              {user.role === 'store' ? 'Tienda (ya no se usa)' : user.role === 'ecommerce' ? 'eCommerce' : 'Picker'}
+                              {user.role === 'store' ? 'Tienda (ya no se usa)' : user.role === 'admin' ? 'Admin' : user.role === 'ecommerce' ? 'eCommerce' : 'Picker'}
                             </Badge>
                           </div>
                         </div>

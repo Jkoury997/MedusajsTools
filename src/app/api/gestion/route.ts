@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getEm } from '@/lib/db';
 import { PickingSession } from '@/lib/entities';
-import { getAllPaidOrders, isCashPayment, isMercadoLibreOrder } from '@/lib/medusa';
+import { getAllPaidOrders, getShippingOptionCodeMap, isCashPayment, isMercadoLibreOrder } from '@/lib/medusa';
 import { classifyOrder } from '@/lib/shipping';
 import { pickOrderSession, isFaltanteOpen } from '@/lib/order-session';
 
@@ -29,12 +29,13 @@ export async function GET(req: NextRequest) {
     const em = await getEm();
 
     // Obtener todos los pedidos pagados de Medusa
-    const allOrders = await getAllPaidOrders();
+    const [allOrders, codeMap] = await Promise.all([getAllPaidOrders(), getShippingOptionCodeMap()]);
 
-    // Obtener todas las sesiones (completadas + en progreso)
+    // Sesiones (completadas + en progreso) SOLO de los pedidos en pantalla: antes
+    // se traían todas las de la historia (con sus ítems) en cada carga.
     const allSessions = await em.find(
       PickingSession,
-      { status: { $in: ['completed', 'in_progress'] } },
+      { status: { $in: ['completed', 'in_progress'] }, orderId: { $in: allOrders.map((o: { id: string }) => o.id) } },
       { populate: ['items'] }
     );
 
@@ -64,10 +65,10 @@ export async function GET(req: NextRequest) {
       const inProgressSession = inProgressSessionMap.get(order.id);
       const fulfillmentStatus = order.fulfillment_status || 'not_fulfilled';
 
-      // Clasificación única del envío (por nombre del método)
+      // Clasificación única del envío (por tipo de la opción y, si no, por nombre)
       const shippingMethod = order.shipping_methods?.[0];
       const shippingName = shippingMethod?.name || '';
-      const shippingCategory = classifyOrder(order);
+      const shippingCategory = classifyOrder(order, codeMap);
       const isExpress = shippingCategory === 'express';
       // Retiro en tienda ya no se usa (no hay más tiendas). Los pedidos viejos
       // con ese método quedan en Medusa como preparados: se tratan como ya
@@ -215,7 +216,7 @@ export async function GET(req: NextRequest) {
       const fs = order.fulfillment_status || 'not_fulfilled';
 
       // Retiro en tienda viejo (misma clasificación que el loop de arriba)
-      const orderIsLegacyStorePickup = classifyOrder(order) === 'store_pickup';
+      const orderIsLegacyStorePickup = classifyOrder(order, codeMap) === 'store_pickup';
 
       // Cada badge usa EXACTAMENTE la misma condición que su lista en el switch
       // de arriba, para que el contador coincida con lo que se ve al entrar.

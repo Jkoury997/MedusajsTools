@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getEm } from '@/lib/db';
 import { requireSession } from '@/lib/session';
 import { errorResponse, HttpError } from '@/lib/http';
+import { withLock } from '@/lib/lock';
 import { audit } from '@/lib/audit';
 import { invalidateOrdersCache } from '@/lib/medusa';
 import { PickingWave, User } from '@/lib/entities';
@@ -20,6 +21,11 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
     const em = await getEm();
     const { id } = await params;
 
+    // Candado: si alguien ya está cerrando esta ola (doble toque, otro celular,
+    // reintento mientras el primero sigue), este pedido no hace nada. Antes los
+    // dos corrían y el mismo pedido se podía despachar dos veces en Medusa (lo
+    // que dejó reservas de stock colgadas en pedidos ya enviados).
+    return await withLock(`ola:${id}`, 'Esta ola ya se está cerrando desde otro lado. Esperá unos segundos y actualizá.', async () => {
     // 'lines' es necesario porque serializeWave() recorre wave.lines al responder.
     const wave = await em.findOne(PickingWave, { id }, { populate: ['orders.items', 'lines'] });
     if (!wave) throw new HttpError(404, 'Ola no encontrada');
@@ -81,6 +87,7 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
       message: anyFailed
         ? 'Algunas letras no se pudieron despachar; reintentá el cierre'
         : 'Ola cerrada: pedidos listos en el flujo de envío',
+    });
     });
   } catch (error) {
     return errorResponse(error);

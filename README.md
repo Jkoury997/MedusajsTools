@@ -32,10 +32,7 @@ Todas son **obligatorias** (la app falla al arrancar si falta alguna; no hay def
 npm install
 # 1) Crear el schema en el Postgres dedicado
 npm run db:setup
-# 2) (Solo migración inicial desde Mongo) copiar todos los datos.
-#    Requiere MONGODB_URI ademas de DATABASE_URL, con la base Mongo accesible.
-npm run db:migrate-from-mongo
-# 3) Levantar
+# 2) Levantar
 npm run dev
 ```
 
@@ -47,14 +44,21 @@ npm run dev
 - `src/lib/session.ts` — `getSession` / `requireSession` / `requireRole` (HMAC, compare en tiempo constante).
 - `src/lib/medusa.ts` — cliente de Medusa + cache de órdenes.
 - `src/lib/shipping.ts` — clasificación de envíos **dinámica** por el nombre del método que envía Medusa.
-- `src/middleware.ts` — auth: la `STATS_API_KEY` solo autoriza GET; las mutaciones requieren sesión; CORS por allowlist.
+- `src/proxy.ts` — auth (Next 16 renombró `middleware.ts` a `proxy.ts`): la `STATS_API_KEY` solo autoriza GET; las mutaciones requieren sesión; CORS por allowlist.
+- `src/lib/shipping.ts` — tipo de envío por el `type.code` de la opción de Medusa y, si no se conoce, por el nombre.
+- `src/lib/lock.ts` — candado de Postgres (cerrar ola, generar voucher): dos toques no hacen la acción dos veces.
+- `src/lib/voucher.ts` — vouchers por faltante: un solo uso, vencen a los 180 días, IVA incluido.
+- `src/lib/rate-limit.ts` — límite de PIN fallidos guardado en `audit_logs` (anda con varias instancias de Vercel).
 - `src/components/ui/*` — design system (Button, Card, Badge, Input/PinInput, Alert, Spinner, Modal/ConfirmDialog, Tabs, AuthCard).
 
 ## Seguridad
 
 - Sesiones HMAC en cookie httpOnly (picker, ecommerce y admin).
 - PIN hasheado con HMAC + pepper (migración lazy de los sha256 heredados en el primer login).
-- Roles: gestión (mutaciones) y `users` (write) exigen rol admin.
+- Roles: gestión (mutaciones) y `users` (write) exigen rol admin o ecommerce según la acción.
+- Admins con usuario propio (rol `admin` en Usuarios): el historial queda con su nombre. El PIN maestro `ADMIN_PIN` sigue andando como "Admin (PIN maestro)".
+- PIN fallidos: 10 por IP y 100 en total cada 15 minutos (`rate-limit.ts`). Quedan en Auditoría como "PIN incorrecto".
+- Un usuario desactivado no puede seguir operando con la sesión que tenía abierta (`lib/actor.ts`).
 
 ## Scripts
 
@@ -64,4 +68,3 @@ npm run dev
 | `npm run build` | Build de producción |
 | `npm run lint` | ESLint |
 | `npm run db:setup` | Crea/actualiza el schema de Postgres |
-| `npm run db:migrate-from-mongo` | Migra todos los datos de Mongo a Postgres (una vez) |
