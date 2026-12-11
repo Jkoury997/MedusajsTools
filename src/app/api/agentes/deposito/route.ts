@@ -3,6 +3,7 @@ import { getEm } from '@/lib/db';
 import { PickingSession, PickingWave } from '@/lib/entities';
 import { esAgenteAutorizado } from '@/lib/agentes-auth';
 import { isFaltanteClosed, isFaltanteOpen, pickOrderSession } from '@/lib/order-session';
+import { loadWaveStats, orderIdsFromWaves } from '@/lib/wave-stats';
 
 /**
  * GET /api/agentes/deposito?dias=7 — lo que ve el MCP de agentes de Medusa
@@ -122,12 +123,21 @@ export async function GET(req: NextRequest) {
       unidades: { pedidas: s.totalRequired, juntadas: s.totalPicked },
     }));
 
-    // Por operario (pedidos armados en el período)
+    // Olas cerradas en el período, medidas enteras (lib/wave-stats.ts, 11/12/2026):
+    // los pedidos de una ola quedan como sesión completada SIN duración y a
+    // nombre de quien cerró la ola, así que no se miden como picking suelto.
+    const [olasMedidas, deOlas] = await Promise.all([
+      loadWaveStats(em, desde, ahora),
+      orderIdsFromWaves(em, completadas.map((s) => s.orderId)),
+    ]);
+
+    // Por operario: solo el picking SUELTO (pedido por pedido) del período
     const operarios = new Map<
       string,
       { pedidos: number; unidades: number; faltantes: number; segundos: number; con_tiempo: number }
     >();
     for (const s of completadas) {
+      if (deOlas.has(s.orderId)) continue;
       const quien = s.completedByName || s.userName || '(sin nombre)';
       const o = operarios.get(quien) ?? { pedidos: 0, unidades: 0, faltantes: 0, segundos: 0, con_tiempo: 0 };
       o.pedidos++;
@@ -204,6 +214,45 @@ export async function GET(req: NextRequest) {
           vouchers: faltantes.filter((f) => f.compensacion?.tipo === 'voucher').length,
           monto: faltantes.reduce((n, f) => n + (f.compensacion?.valor ?? 0), 0),
         },
+      },
+      olas_medidas: {
+        resumen: {
+          olas: olasMedidas.summary.waves,
+          pedidos: olasMedidas.summary.orders,
+          unidades_pedidas: olasMedidas.summary.unitsRequired,
+          unidades_juntadas: olasMedidas.summary.unitsPicked,
+          unidades_que_faltaron: olasMedidas.summary.unitsShort,
+          precision_pct: olasMedidas.summary.accuracy,
+          pedidos_por_ola: olasMedidas.summary.avgOrdersPerWave,
+          minutos_recoleccion_por_ola: Math.round(olasMedidas.summary.avgPickSeconds / 6) / 10,
+          minutos_clasificacion_por_ola: Math.round(olasMedidas.summary.avgSortSeconds / 6) / 10,
+          minutos_total_por_ola: Math.round(olasMedidas.summary.avgTotalSeconds / 6) / 10,
+          segundos_por_pedido: olasMedidas.summary.avgSecondsPerOrder,
+          segundos_recoleccion_por_unidad: olasMedidas.summary.pickSecondsPerUnit,
+          segundos_clasificacion_por_unidad: olasMedidas.summary.sortSecondsPerUnit,
+          ola_mas_rapida_minutos: Math.round(olasMedidas.summary.fastestWaveSeconds / 6) / 10,
+          ola_mas_lenta_minutos: Math.round(olasMedidas.summary.slowestWaveSeconds / 6) / 10,
+        },
+        olas: olasMedidas.waves.slice(0, 50).map((w) => ({
+          ola: w.displayNumber,
+          cerrada: w.completedAt,
+          pedidos: w.orders,
+          unidades_pedidas: w.unitsRequired,
+          unidades_juntadas: w.unitsPicked,
+          unidades_que_faltaron: w.unitsShort,
+          minutos_recoleccion: Math.round(w.pickSeconds / 6) / 10,
+          minutos_clasificacion: Math.round(w.sortSeconds / 6) / 10,
+          minutos_total: Math.round(w.totalSeconds / 6) / 10,
+        })),
+        por_persona: olasMedidas.perPerson.map((p) => ({
+          operario: p.userName,
+          olas_que_recolecto: p.wavesPicked,
+          unidades_recolectadas: p.unitsPicked,
+          segundos_por_unidad_recolectada: p.unitsPicked ? Math.round(p.pickSeconds / p.unitsPicked) : null,
+          olas_que_clasifico: p.wavesSorted,
+          unidades_clasificadas: p.unitsSorted,
+          segundos_por_unidad_clasificada: p.unitsSorted ? Math.round(p.sortSeconds / p.unitsSorted) : null,
+        })),
       },
       operarios: [...operarios.entries()]
         .map(([nombre, o]) => ({
