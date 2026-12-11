@@ -64,6 +64,9 @@ le avisa a la clienta) → entrega en fábrica. El admin de Medusa abre
   `GET /api/agentes/deposito?dias=7`: olas abiertas, pedidos armándose,
   faltantes y operarios. Nunca devuelve el código de un crédito o voucher (se
   puede usar en la tienda) ni datos de clientas: solo tipo y monto.
+  Desde el 11/12/2026 también `olas_medidas` (resumen, cada ola cerrada y por
+  persona, de `lib/wave-stats.ts`) y `operarios` cuenta SOLO el picking suelto
+  (los pedidos de una ola se miden en la ola).
 - `docs/historico/`: planes y auditorías de mayo–junio 2026. No describen el
   estado actual.
 
@@ -75,6 +78,13 @@ le avisa a la clienta) → entrega en fábrica. El admin de Medusa abre
   11/12/2026).
 
 ## Bitácora
+- **2026-12-11** — `/api/agentes/deposito` suma las olas medidas enteras
+  (Claude, rama `claude/project-thread-y5jbey`; Jorge: "sumalo siempre tenes
+  que agregar las cosas al mcp porque lo usan"): `olas_medidas` con
+  `loadWaveStats` y `operarios` sin los pedidos de olas (contaban a nombre de
+  quien cerraba la ola y sin tiempo). Lo lee el MCP de Medusa
+  (`deposito_olas_cerradas`, medusa PR #MEDNUM). Sin tablas nuevas. Verificado
+  con `tsc` y `next build`; sin probar contra una base.
 - **2026-12-11** — Métricas de picking por olas (Claude, rama
   `claude/project-thread-2metjf`; Jorge: "las metricas de picking las esta
   tomando todas mal porque ahora es por holas"): NUEVO `lib/wave-stats.ts`;
