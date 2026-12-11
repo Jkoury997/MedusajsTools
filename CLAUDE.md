@@ -37,6 +37,17 @@ le avisa a la clienta) → entrega en fábrica. El admin de Medusa abre
   de baja (`status: inactive`) los que ya se usaron. El valor se calcula con lo
   que la clienta pagó con IVA. No se atan al email (Medusa compara letra por
   letra y solo cuando el carrito ya tiene el email).
+- **Métricas de picking por olas** (`lib/wave-stats.ts`, desde el 11/12/2026;
+  Jorge: "las metricas de picking las esta tomando todas mal porque ahora es
+  por olas"): al cerrar una ola, cada pedido se guarda como PickingSession
+  completada SIN duración y a nombre de quien cerró. Esas sesiones NO se
+  miden: las olas se miden enteras (recolección = `pickingStartedAt` →
+  `sortingStartedAt`; clasificación = hasta el último `readyAt`) y por persona
+  con la auditoría (`wave_pick` con `metadata.qty`, `wave_sort` = 1 unidad;
+  el tiempo de la ola se reparte según las unidades de cada una). Las sesiones
+  de ola se reconocen por estar en una ola cerrada y no tener `durationSeconds`.
+  Lo usan `/api/picking/history` (Admin → Historial), `/api/picking/users/:id`
+  (tarjetas de Usuarios, 90 días) y `/api/stats/picking` (`waves`).
 - **Quién hizo algo** sale de la sesión (`lib/actor.ts`), nunca del body.
 - **PIN**: `lib/pin-auth.ts` es el único lugar que identifica por PIN (login y
   entrega en fábrica), siempre con el límite de `lib/rate-limit.ts`. No hay
@@ -64,6 +75,14 @@ le avisa a la clienta) → entrega en fábrica. El admin de Medusa abre
   11/12/2026).
 
 ## Bitácora
+- **2026-12-11** — Métricas de picking por olas (Claude, rama
+  `claude/project-thread-2metjf`; Jorge: "las metricas de picking las esta
+  tomando todas mal porque ahora es por holas"): NUEVO `lib/wave-stats.ts`;
+  Historial muestra las olas (recolección, clasificación, por pedido, por
+  unidad) y lo de cada persona en las olas; Usuarios muestra olas, unidades y
+  tiempo por unidad de 90 días. Antes cada pedido de una ola contaba con 0 s y
+  a nombre de quien cerró la ola. Probado contra un Postgres local con una ola
+  de mentira (tiempos y reparto por persona). Sin tablas nuevas.
 - **2026-12-11** — Vouchers sin vencimiento y de un solo uso siempre (Claude,
   rama `claude/project-thread-2metjf`; Jorge: "es sin vencimiento el voucher
   pero el unico uso tiene que ser siempre"): `lib/voucher.ts` ya no crea

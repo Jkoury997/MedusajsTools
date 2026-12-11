@@ -7,6 +7,7 @@ import { requireRole } from '@/lib/session';
 import { actorFromSession } from '@/lib/actor';
 import { normalizeRole, isAdminPin } from '@/lib/user-roles';
 import { errorResponse } from '@/lib/http';
+import { loadWaveStats, orderIdsFromWaves } from '@/lib/wave-stats';
 
 interface RouteParams {
   params: Promise<{ userId: string }>;
@@ -35,11 +36,21 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
       );
     }
 
-    // Estadísticas
-    const sessions = await em.find(PickingSession, { user: user.id });
-    const completed = sessions.filter(s => s.status === 'completed');
+    // Estadísticas de los últimos 90 días. Desde el 5/11/2026 se arma solo por
+    // olas: las sesiones que crea el cierre de una ola no tienen duración y
+    // quedan a nombre de quien cerró, así que no se cuentan como pedidos de esta
+    // persona. Lo suyo en las olas sale de lo que recolectó y clasificó.
+    const since = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000);
+    const sessions = await em.find(PickingSession, { user: user.id, startedAt: { $gte: since } });
+    const waveOrderIds = await orderIdsFromWaves(em, sessions.map((s) => s.orderId));
+    const completed = sessions.filter(
+      (s) => s.status === 'completed' && !(waveOrderIds.has(s.orderId) && s.durationSeconds == null),
+    );
     const totalDuration = completed.reduce((sum, s) => sum + (s.durationSeconds || 0), 0);
     const totalItems = completed.reduce((sum, s) => sum + s.totalPicked, 0);
+    const wave = (await loadWaveStats(em, since)).perPerson.find((p) => p.userId === user.id);
+    const units = totalItems + (wave?.unitsPicked ?? 0);
+    const pickSeconds = totalDuration + (wave?.pickSeconds ?? 0);
 
     return NextResponse.json({
       success: true,
@@ -52,8 +63,12 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
       stats: {
         totalSessions: sessions.length,
         completedSessions: completed.length,
-        totalItemsPicked: totalItems,
+        totalItemsPicked: units,
         avgDurationSeconds: completed.length > 0 ? Math.round(totalDuration / completed.length) : 0,
+        wavesPicked: wave?.wavesPicked ?? 0,
+        wavesSorted: wave?.wavesSorted ?? 0,
+        unitsSorted: wave?.unitsSorted ?? 0,
+        secondsPerUnit: units > 0 ? Math.round(pickSeconds / units) : 0,
       },
       recentSessions: completed.slice(-10).reverse().map(s => ({
         id: s.id,

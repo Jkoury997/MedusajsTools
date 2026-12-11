@@ -20,6 +20,8 @@ interface UserStats {
   completedSessions: number;
   totalItemsPicked: number;
   avgDurationSeconds: number;
+  wavesPicked?: number;
+  secondsPerUnit?: number;
 }
 
 function formatDuration(seconds: number): string {
@@ -433,16 +435,16 @@ export default function AdminUsuariosPage() {
                     {stats && (
                       <div className="grid grid-cols-3 gap-2 mt-3 pt-3 border-t border-gray-100">
                         <div className="text-center">
-                          <p className="text-lg font-bold text-gray-900">{stats.completedSessions}</p>
-                          <p className="text-xs text-gray-500">Pedidos</p>
+                          <p className="text-lg font-bold text-gray-900">{stats.wavesPicked ?? 0}</p>
+                          <p className="text-xs text-gray-500">Olas (90 días)</p>
                         </div>
                         <div className="text-center">
                           <p className="text-lg font-bold text-gray-900">{stats.totalItemsPicked}</p>
-                          <p className="text-xs text-gray-500">Items</p>
+                          <p className="text-xs text-gray-500">Unidades</p>
                         </div>
                         <div className="text-center">
-                          <p className="text-lg font-bold text-brand-600">{formatDuration(stats.avgDurationSeconds)}</p>
-                          <p className="text-xs text-gray-500">Promedio</p>
+                          <p className="text-lg font-bold text-brand-600">{formatDuration(stats.secondsPerUnit ?? 0)}</p>
+                          <p className="text-xs text-gray-500">Por unidad</p>
                         </div>
                       </div>
                     )}

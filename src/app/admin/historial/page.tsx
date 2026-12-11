@@ -54,7 +54,39 @@ interface PickerStat {
   avgSecondsPerItem: number;
   firstPickAt: string | null;
   lastPickAt: string | null;
+  wavesPicked: number;
+  waveUnitsPicked: number;
+  wavePickSeconds: number;
+  wavesSorted: number;
+  waveUnitsSorted: number;
+  waveSortSeconds: number;
 }
+
+/** Olas cerradas en el período, medidas enteras (`lib/wave-stats.ts`). */
+interface WaveSummary {
+  waves: number;
+  orders: number;
+  unitsRequired: number;
+  unitsPicked: number;
+  unitsShort: number;
+  accuracy: number;
+  avgOrdersPerWave: number;
+  avgPickSeconds: number;
+  avgSortSeconds: number;
+  avgTotalSeconds: number;
+  avgSecondsPerOrder: number;
+  pickSecondsPerUnit: number;
+  sortSecondsPerUnit: number;
+  fastestWaveSeconds: number;
+  slowestWaveSeconds: number;
+}
+
+const EMPTY_WAVES: WaveSummary = {
+  waves: 0, orders: 0, unitsRequired: 0, unitsPicked: 0, unitsShort: 0, accuracy: 100,
+  avgOrdersPerWave: 0, avgPickSeconds: 0, avgSortSeconds: 0, avgTotalSeconds: 0,
+  avgSecondsPerOrder: 0, pickSecondsPerUnit: 0, sortSecondsPerUnit: 0,
+  fastestWaveSeconds: 0, slowestWaveSeconds: 0,
+};
 
 function formatDuration(seconds: number): string {
   if (!seconds) return '-';
@@ -95,6 +127,7 @@ export default function HistorialPage() {
     slowestPickSeconds: 0, cancelledCount: 0,
   });
   const [pickerStats, setPickerStats] = useState<PickerStat[]>([]);
+  const [waveStats, setWaveStats] = useState<WaveSummary>(EMPTY_WAVES);
   const [loading, setLoading] = useState(true);
 
   // Filtros y vista
@@ -128,6 +161,7 @@ export default function HistorialPage() {
         setTotal(data.total);
         if (data.periodStats) setPeriodStats(data.periodStats);
         if (data.pickerStats) setPickerStats(data.pickerStats);
+        setWaveStats(data.waveStats || EMPTY_WAVES);
       }
     } catch (err) {
       console.error('Error:', err);
@@ -193,45 +227,67 @@ export default function HistorialPage() {
         {/* ===== DASHBOARD TAB ===== */}
         {!loading && activeTab === 'dashboard' && (
           <div className="space-y-4">
-            {/* Resumen global */}
+            {/* Olas: así se arma desde el 5/11/2026. Se miden enteras: la
+                recolección es de toda la ola y la clasificación también. */}
             <div>
-              <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-2">Resumen General</h2>
+              <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-2">Olas</h2>
               <div className="grid grid-cols-3 gap-2">
-                <StatCard value={periodStats.completedCount} label="Completados" color="blue" />
-                <StatCard value={periodStats.totalItemsPicked} label="Items pickeados" color="green" />
-                <StatCard value={formatDuration(periodStats.avgDurationSeconds)} label="Prom. por pedido" color="purple" />
+                <StatCard value={waveStats.waves} label="Olas cerradas" color="blue" />
+                <StatCard value={waveStats.orders} label="Pedidos" color="cyan" />
+                <StatCard value={waveStats.unitsPicked} label="Unidades" color="green" />
               </div>
               <div className="grid grid-cols-3 gap-2 mt-2">
-                <StatCard value={`${periodStats.avgItemsPerOrder}`} label="Prom. items/pedido" color="cyan" />
-                <StatCard value={formatDuration(periodStats.avgSecondsPerItem)} label="Prom. por item" color="amber" />
-                <StatCard value={`${periodStats.pickAccuracy}%`} label="Precision" color="emerald" />
+                <StatCard value={formatDuration(waveStats.avgPickSeconds)} label="Recolección prom." color="purple" />
+                <StatCard value={formatDuration(waveStats.avgSortSeconds)} label="Clasificación prom." color="purple" />
+                <StatCard value={formatDuration(waveStats.avgSecondsPerOrder)} label="Por pedido" color="amber" />
               </div>
               <div className="grid grid-cols-3 gap-2 mt-2">
-                <StatCard value={formatDuration(periodStats.fastestPickSeconds)} label="Mas rapido" color="green" />
-                <StatCard value={formatDuration(periodStats.slowestPickSeconds)} label="Mas lento" color="orange" />
-                <StatCard
-                  value={periodStats.cancelledCount}
-                  label="Cancelados"
-                  color="red"
-                />
+                <StatCard value={formatDuration(waveStats.pickSecondsPerUnit)} label="Recolectar 1 unidad" color="amber" />
+                <StatCard value={formatDuration(waveStats.sortSecondsPerUnit)} label="Clasificar 1 unidad" color="amber" />
+                <StatCard value={`${waveStats.accuracy}%`} label="Se encontró" color="emerald" />
               </div>
-              {/* Barra de tiempo total */}
-              {periodStats.totalDurationSeconds > 0 && (
-                <Card className="mt-2 text-center bg-brand-50 border-brand-100">
-                  <p className="text-xs text-gray-500 mb-0.5">Tiempo total de picking</p>
-                  <p className="text-xl font-bold text-gray-800">{formatDurationLong(periodStats.totalDurationSeconds)}</p>
-                </Card>
-              )}
+              <div className="grid grid-cols-3 gap-2 mt-2">
+                <StatCard value={`${waveStats.avgOrdersPerWave}`} label="Pedidos por ola" color="cyan" />
+                <StatCard value={formatDuration(waveStats.fastestWaveSeconds)} label="Ola más rápida" color="green" />
+                <StatCard value={waveStats.unitsShort} label="Unidades faltantes" color="red" />
+              </div>
+              <p className="text-[11px] text-gray-400 mt-1">
+                Recolección: desde que se escanea la primera unidad hasta que se cierra la recolección. Clasificación:
+                de ahí hasta que el último pedido queda listo en la mesa. Por pedido: las dos juntas divididas por los
+                pedidos de la ola.
+              </p>
             </div>
 
-            {/* Ranking por picker */}
+            {/* Pedidos armados de a uno (el flujo de antes del 5/11/2026). */}
+            {periodStats.completedCount > 0 && (
+              <div>
+                <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-2">Pedidos armados de a uno</h2>
+                <div className="grid grid-cols-3 gap-2">
+                  <StatCard value={periodStats.completedCount} label="Completados" color="blue" />
+                  <StatCard value={periodStats.totalItemsPicked} label="Items pickeados" color="green" />
+                  <StatCard value={formatDuration(periodStats.avgDurationSeconds)} label="Prom. por pedido" color="purple" />
+                </div>
+                <div className="grid grid-cols-3 gap-2 mt-2">
+                  <StatCard value={formatDuration(periodStats.avgSecondsPerItem)} label="Prom. por item" color="amber" />
+                  <StatCard value={`${periodStats.pickAccuracy}%`} label="Precision" color="emerald" />
+                  <StatCard value={periodStats.cancelledCount} label="Cancelados" color="red" />
+                </div>
+              </div>
+            )}
+
+            {/* Ranking por persona */}
             {pickerStats.length > 0 && (
               <div>
-                <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-2">Rendimiento por Picker</h2>
+                <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-2">Rendimiento por persona</h2>
                 <div className="space-y-2">
-                  {pickerStats.map((picker, idx) => (
+                  {pickerStats.map((picker, idx) => {
+                    const units = picker.waveUnitsPicked + picker.totalItemsPicked;
+                    const allUnits = waveStats.unitsPicked + periodStats.totalItemsPicked;
+                    const secsPerUnit = units > 0
+                      ? Math.round((picker.wavePickSeconds + picker.totalDurationSeconds) / units)
+                      : 0;
+                    return (
                     <Card key={picker.userId} padding={false} className="overflow-hidden">
-                      {/* Header del picker (clickeable para expandir) */}
                       <button
                         onClick={() => setExpandedPicker(expandedPicker === picker.userId ? null : picker.userId)}
                         className="w-full p-3 text-left"
@@ -249,16 +305,17 @@ export default function HistorialPage() {
                             <div>
                               <p className="text-sm font-bold text-gray-900">{picker.userName}</p>
                               <p className="text-xs text-gray-500">
-                                {picker.completedOrders} pedido{picker.completedOrders !== 1 ? 's' : ''}
+                                {picker.wavesPicked} ola{picker.wavesPicked !== 1 ? 's' : ''}
                                 {' '}&middot;{' '}
-                                {picker.totalItemsPicked} items
+                                {units} unidades recolectadas
+                                {picker.waveUnitsSorted > 0 && <> &middot; {picker.waveUnitsSorted} clasificadas</>}
                               </p>
                             </div>
                           </div>
                           <div className="flex items-center gap-3">
                             <div className="text-right">
-                              <p className="text-sm font-mono font-bold text-gray-700">{formatDuration(picker.avgDurationSeconds)}</p>
-                              <p className="text-[10px] text-gray-400">prom/pedido</p>
+                              <p className="text-sm font-mono font-bold text-gray-700">{formatDuration(secsPerUnit)}</p>
+                              <p className="text-[10px] text-gray-400">por unidad</p>
                             </div>
                             <svg
                               className={`w-4 h-4 text-gray-400 transition-transform ${expandedPicker === picker.userId ? 'rotate-180' : ''}`}
@@ -269,58 +326,59 @@ export default function HistorialPage() {
                           </div>
                         </div>
 
-                        {/* Progress bar de items */}
-                        {periodStats.totalItemsPicked > 0 && (
+                        {allUnits > 0 && (
                           <div className="mt-2">
                             <div className="w-full bg-gray-100 rounded-full h-1.5">
                               <div
                                 className={`${getPickerColor(idx)} rounded-full h-1.5 transition-all`}
-                                style={{ width: `${Math.min(100, (picker.totalItemsPicked / periodStats.totalItemsPicked) * 100)}%` }}
+                                style={{ width: `${Math.min(100, (units / allUnits) * 100)}%` }}
                               />
                             </div>
                             <p className="text-[10px] text-gray-400 mt-0.5 text-right">
-                              {Math.round((picker.totalItemsPicked / periodStats.totalItemsPicked) * 100)}% del total
+                              {Math.round((units / allUnits) * 100)}% de lo recolectado
                             </p>
                           </div>
                         )}
                       </button>
 
-                      {/* Detalle expandido */}
                       {expandedPicker === picker.userId && (
                         <div className="border-t border-gray-100 bg-gray-50 px-3 py-3">
                           <div className="grid grid-cols-2 gap-x-4 gap-y-2">
-                            <MetricRow label="Pedidos completados" value={`${picker.completedOrders}`} />
-                            <MetricRow label="Pedidos cancelados" value={`${picker.cancelledOrders}`} warn={picker.cancelledOrders > 0} />
-                            <MetricRow label="Items pickeados" value={`${picker.totalItemsPicked}`} />
-                            <MetricRow label="Items requeridos" value={`${picker.totalItemsRequired}`} />
-                            <MetricRow label="Precision" value={`${picker.accuracy}%`} good={picker.accuracy >= 95} />
-                            <MetricRow label="Tasa cancelacion" value={`${picker.cancelRate}%`} warn={picker.cancelRate > 15} />
-                            <MetricRow label="Prom. items/pedido" value={`${picker.avgItemsPerOrder}`} />
-                            <MetricRow label="Prom. seg/item" value={formatDuration(picker.avgSecondsPerItem)} />
-                            <MetricRow label="Tiempo prom." value={formatDuration(picker.avgDurationSeconds)} />
-                            <MetricRow label="Tiempo total" value={formatDurationLong(picker.totalDurationSeconds)} />
-                            <MetricRow label="Mas rapido" value={formatDuration(picker.minDurationSeconds)} />
-                            <MetricRow label="Mas lento" value={formatDuration(picker.maxDurationSeconds)} />
+                            <MetricRow label="Olas recolectadas" value={`${picker.wavesPicked}`} />
+                            <MetricRow label="Unidades recolectadas" value={`${picker.waveUnitsPicked}`} />
+                            <MetricRow label="Tiempo recolectando" value={formatDurationLong(picker.wavePickSeconds)} />
+                            <MetricRow
+                              label="Recolectar 1 unidad"
+                              value={formatDuration(picker.waveUnitsPicked > 0 ? Math.round(picker.wavePickSeconds / picker.waveUnitsPicked) : 0)}
+                            />
+                            <MetricRow label="Olas clasificadas" value={`${picker.wavesSorted}`} />
+                            <MetricRow label="Unidades clasificadas" value={`${picker.waveUnitsSorted}`} />
+                            <MetricRow label="Tiempo clasificando" value={formatDurationLong(picker.waveSortSeconds)} />
+                            <MetricRow
+                              label="Clasificar 1 unidad"
+                              value={formatDuration(picker.waveUnitsSorted > 0 ? Math.round(picker.waveSortSeconds / picker.waveUnitsSorted) : 0)}
+                            />
+                            {picker.completedOrders > 0 && (
+                              <>
+                                <MetricRow label="Pedidos de a uno" value={`${picker.completedOrders}`} />
+                                <MetricRow label="Prom. por pedido" value={formatDuration(picker.avgDurationSeconds)} />
+                              </>
+                            )}
                           </div>
-                          {picker.firstPickAt && picker.lastPickAt && (
-                            <div className="mt-2 pt-2 border-t border-gray-200">
-                              <p className="text-[10px] text-gray-400">
-                                Primer pick: {formatDate(picker.firstPickAt)}
-                                {' '}&middot;{' '}
-                                Ultimo: {formatDate(picker.lastPickAt)}
-                              </p>
-                            </div>
-                          )}
+                          <p className="text-[10px] text-gray-400 mt-2">
+                            Cuando varias personas trabajan en la misma ola, el tiempo se reparte según las unidades de cada una.
+                          </p>
                         </div>
                       )}
                     </Card>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             )}
 
             {/* Sin datos */}
-            {pickerStats.length === 0 && periodStats.completedCount === 0 && (
+            {pickerStats.length === 0 && periodStats.completedCount === 0 && waveStats.waves === 0 && (
               <EmptyState />
             )}
           </div>

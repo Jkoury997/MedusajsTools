@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getEm } from '@/lib/db';
 import { PickingSession } from '@/lib/entities';
+import { loadWaveStats, orderIdsFromWaves } from '@/lib/wave-stats';
 
 // GET /api/stats/picking - Stats de rendimiento de picking
 export async function GET(req: NextRequest) {
@@ -41,7 +42,7 @@ export async function GET(req: NextRequest) {
     const todayStart = new Date(now);
     todayStart.setHours(0, 0, 0, 0);
 
-    const [completedSessions, cancelledSessions, inProgressCount, todayCompleted, todayCancelled, todayInProgress, todayCompletedSessions] = await Promise.all([
+    const [allCompletedSessions, cancelledSessions, inProgressCount, todayCompleted, todayCancelled, todayInProgress, todayCompletedSessions] = await Promise.all([
       // Completados en el período (para stats globales y por picker en JS)
       em.find(PickingSession, { status: 'completed', ...dateMatch }),
 
@@ -57,6 +58,20 @@ export async function GET(req: NextRequest) {
       em.count(PickingSession, { status: 'in_progress', startedAt: { $gte: todayStart } }),
       em.find(PickingSession, { status: 'completed', completedAt: { $gte: todayStart } }),
     ]);
+
+    // Los pedidos de una ola se guardan al cerrarla como sesiones "completadas"
+    // sin duración y a nombre de quien cerró: no se miden como picking de a uno
+    // (bajaban los promedios a 0 s). Las olas van aparte en `waves`.
+    const fromDate = dateFrom ? new Date(dateFrom) : defaultFrom;
+    const toDate = dateTo ? new Date(dateTo + 'T23:59:59.999Z') : null;
+    const [waveOrderIds, waveStats, todayWaves] = await Promise.all([
+      orderIdsFromWaves(em, allCompletedSessions.map((s) => s.orderId)),
+      loadWaveStats(em, fromDate, toDate),
+      loadWaveStats(em, todayStart, null),
+    ]);
+    const completedSessions = allCompletedSessions.filter(
+      (s) => !(waveOrderIds.has(s.orderId) && s.durationSeconds == null),
+    );
 
     // 1. Stats globales (completados en el período)
     const gs = completedSessions.length > 0
@@ -224,11 +239,16 @@ export async function GET(req: NextRequest) {
         slowestPickSeconds: gs.maxDuration || 0,
       },
       perPicker,
+      // Olas cerradas en el período, medidas enteras (lib/wave-stats.ts).
+      waves: { ...waveStats.summary, perPerson: waveStats.perPerson },
       today: {
         completed: todayCompleted,
         cancelled: todayCancelled,
         inProgress: todayInProgress,
         itemsPicked: todayItemsTotal || 0,
+        waves: todayWaves.summary.waves,
+        waveOrders: todayWaves.summary.orders,
+        waveUnits: todayWaves.summary.unitsPicked,
       },
     });
   } catch (error) {
