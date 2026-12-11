@@ -64,6 +64,7 @@ le avisa a la clienta) → entrega en fábrica. El admin de Medusa abre
   (Claude, rama `claude/project-thread-g7422y`; Jorge: "hace todos"): NUEVOS
   `app/api/agentes/deposito/route.ts` y `lib/agentes-auth.ts`, variable nueva
   `AGENTES_API_KEY` en Vercel (sin ella la ruta da 401). Sin tablas nuevas.
+  Probado con `next start` contra un Postgres local. PR #92.
 - **2026-12-11** — El faltante se compensa con Crédito MK (Claude, rama
   `claude/project-thread-2metjf`): NUEVOS `lib/credito-faltante.ts` y
   `lib/credito-mensaje.ts`; la ruta del voucher pide el crédito a Medusa
