@@ -43,6 +43,12 @@ le avisa a la clienta) → entrega en fábrica. El admin de Medusa abre
 - Next 16: el archivo de auth es `src/proxy.ts` (ex `middleware.ts`). Las
   páginas y rutas con datos de clientas además chequean la sesión adentro (la
   versión 16.1.6 tenía formas conocidas de saltear el middleware).
+- **MCP de agentes de Medusa** (`/api/agentes/*`, desde el 11/12/2026): solo
+  lectura, con su propia llave `AGENTES_API_KEY` (Bearer; vacía = nadie entra),
+  chequeada en `src/proxy.ts` y en cada handler (`lib/agentes-auth.ts`).
+  `GET /api/agentes/deposito?dias=7`: olas abiertas, pedidos armándose,
+  faltantes y operarios. Nunca devuelve el código de un crédito o voucher (se
+  puede usar en la tienda) ni datos de clientas: solo tipo y monto.
 - `docs/historico/`: planes y auditorías de mayo–junio 2026. No describen el
   estado actual.
 
@@ -54,6 +60,10 @@ le avisa a la clienta) → entrega en fábrica. El admin de Medusa abre
   11/12/2026).
 
 ## Bitácora
+- **2026-12-11** — Lectura para el MCP de agentes de Medusa, sección Depósito
+  (Claude, rama `claude/project-thread-g7422y`; Jorge: "hace todos"): NUEVOS
+  `app/api/agentes/deposito/route.ts` y `lib/agentes-auth.ts`, variable nueva
+  `AGENTES_API_KEY` en Vercel (sin ella la ruta da 401). Sin tablas nuevas.
 - **2026-12-11** — El faltante se compensa con Crédito MK (Claude, rama
   `claude/project-thread-2metjf`): NUEVOS `lib/credito-faltante.ts` y
   `lib/credito-mensaje.ts`; la ruta del voucher pide el crédito a Medusa

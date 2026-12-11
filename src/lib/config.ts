@@ -65,6 +65,13 @@ export const config = {
     return required('STATS_API_KEY');
   },
   /**
+   * Llave del MCP de agentes de Medusa (`/api/agentes/*`, solo lectura; 11/12/2026).
+   * Medusa la manda como `Authorization: Bearer`. Vacía = la ruta no atiende a nadie.
+   */
+  get agentesApiKey(): string {
+    return optional('AGENTES_API_KEY');
+  },
+  /**
    * Allowlist de orígenes CORS para los endpoints de stats, separada por comas.
    * Vacío = sin CORS (mismo origen). Nunca usar '*' por default.
    */
