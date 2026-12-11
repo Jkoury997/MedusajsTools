@@ -118,6 +118,18 @@ export async function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
+  // MCP de agentes de Medusa (11/12/2026): SOLO GET y SOLO con AGENTES_API_KEY
+  // (Bearer). Llave propia: no abre ninguna otra ruta. Sin la variable, 401.
+  if (pathname.startsWith('/api/agentes/')) {
+    const llave = appConfig.agentesApiKey;
+    const auth = request.headers.get('authorization') || '';
+    const dada = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+    if (method === 'GET' && llave && dada && constantTimeEqual(dada, llave)) {
+      return NextResponse.next();
+    }
+    return NextResponse.json({ success: false, error: 'No autorizado' }, { status: 401 });
+  }
+
   // Endpoints de lectura para dashboard externo / admin interno.
   if (API_KEY_PATHS.some((p) => pathname.startsWith(p))) {
     const allowedOrigin = corsOriginFor(request);
