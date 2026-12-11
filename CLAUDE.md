@@ -83,7 +83,7 @@ le avisa a la clienta) → entrega en fábrica. El admin de Medusa abre
   que agregar las cosas al mcp porque lo usan"): `olas_medidas` con
   `loadWaveStats` y `operarios` sin los pedidos de olas (contaban a nombre de
   quien cerraba la ola y sin tiempo). Lo lee el MCP de Medusa
-  (`deposito_olas_cerradas`, medusa PR #MEDNUM). Sin tablas nuevas. Verificado
+  (`deposito_olas_cerradas`, medusa PR #957). Sin tablas nuevas. Verificado
   con `tsc` y `next build`; sin probar contra una base.
 - **2026-12-11** — Métricas de picking por olas (Claude, rama
   `claude/project-thread-2metjf`; Jorge: "las metricas de picking las esta
