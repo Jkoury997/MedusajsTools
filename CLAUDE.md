@@ -29,8 +29,12 @@ le avisa a la clienta) → entrega en fábrica. El admin de Medusa abre
   despachaba el mismo pedido dos veces y dejaba reservas de stock colgadas
   (ver `services/stock-control` en medusa).
 - **Faltantes → Crédito MK** (desde el 11/12/2026, Jorge: "¿Querés que el voucher pase a ser crédito MK en lugar de un código? si"): `api/gestion/faltantes/voucher` le pide a Medusa `POST /admin/orders/:id/credito-faltante` (`lib/credito-faltante.ts`) y Medusa emite el crédito personal y lo avisa por email y WhatsApp (bot, plantilla `credito_faltante`). La app solo muestra el resultado de cada aviso; el botón de WhatsApp a mano (`lib/credito-mensaje.ts`) aparece solo si el del bot no salió. Si Medusa todavía no tiene la ruta (404 sin "No encontramos el pedido."), cae al voucher de promoción de siempre. Un código que empieza con `VOUCHER-` es un voucher viejo; si no, es un Crédito MK.
-- **Vouchers** (`lib/voucher.ts`): un solo uso (`limit: 1`), vencimiento (campaña
-  con `ends_at`) e IVA incluido (`is_tax_inclusive`). El valor se calcula con lo
+- **Vouchers** (`lib/voucher.ts`): un solo uso SIEMPRE (`limit: 1`), SIN
+  vencimiento (Jorge, 11/12/2026: "es sin vencimiento el voucher pero el unico
+  uso tiene que ser siempre") e IVA incluido (`is_tax_inclusive`). Los viejos
+  (antes del 11/12) no tenían tope y Medusa no contó sus usos (`used` en 0): el
+  botón de Admin → Faltantes busca los usos en los pedidos no cancelados y da
+  de baja (`status: inactive`) los que ya se usaron. El valor se calcula con lo
   que la clienta pagó con IVA. No se atan al email (Medusa compara letra por
   letra y solo cuando el carrito ya tiene el email).
 - **Quién hizo algo** sale de la sesión (`lib/actor.ts`), nunca del body.
@@ -60,6 +64,14 @@ le avisa a la clienta) → entrega en fábrica. El admin de Medusa abre
   11/12/2026).
 
 ## Bitácora
+- **2026-12-11** — Vouchers sin vencimiento y de un solo uso siempre (Claude,
+  rama `claude/project-thread-2metjf`; Jorge: "es sin vencimiento el voucher
+  pero el unico uso tiene que ser siempre"): `lib/voucher.ts` ya no crea
+  campaña con fecha de fin; el botón "Proteger vouchers" les saca el
+  vencimiento a los que lo tienen y, en vez de dejarles un uso más, da de baja
+  los que ya se usaron (los busca en los pedidos, de a ~1.000 por llamada).
+  Revisado ese día desde el admin: 190 vouchers, 74 usados, una clienta reusó
+  dos en el #4306.
 - **2026-12-11** — Lectura para el MCP de agentes de Medusa, sección Depósito
   (Claude, rama `claude/project-thread-g7422y`; Jorge: "hace todos"): NUEVOS
   `app/api/agentes/deposito/route.ts` y `lib/agentes-auth.ts`, variable nueva
