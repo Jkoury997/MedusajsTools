@@ -59,7 +59,7 @@ le avisa a la clienta) → entrega en fábrica. El admin de Medusa abre
   `lib/credito-mensaje.ts`; la ruta del voucher pide el crédito a Medusa
   (medusa #947) y cae al voucher de promoción si Medusa no tiene la ruta;
   Faltantes, Gestión y Despacho dicen "Crédito MK". Probado contra un Medusa de
-  mentira (crédito, monto de más, sin ruta). PR #__MT__.
+  mentira (crédito, monto de más, sin ruta). PR #91.
 - **2026-12-11** — Revisión completa y arreglos (Claude, rama
   `claude/project-thread-2metjf`): vouchers de un solo uso con vencimiento e
   IVA incluido + botón en Admin → Faltantes para proteger los viejos; Next
