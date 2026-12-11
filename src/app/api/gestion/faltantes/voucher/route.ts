@@ -10,6 +10,7 @@ import { findOrderSession } from '@/lib/order-session';
 import { actorFromSession } from '@/lib/actor';
 import { withLock } from '@/lib/lock';
 import { voucherPromotionBody } from '@/lib/voucher';
+import { pedirCreditoFaltante, type AvisoCredito } from '@/lib/credito-faltante';
 
 function generateVoucherCode(orderDisplayId: number): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -21,7 +22,12 @@ function generateVoucherCode(orderDisplayId: number): string {
   return `VOUCHER-${orderDisplayId}-${random}`;
 }
 
-// POST /api/gestion/faltantes/voucher - Crear promoción (voucher) en Medusa y resolver faltante
+// POST /api/gestion/faltantes/voucher - Compensar el faltante y resolverlo.
+// Desde el 11/12/2026 la compensación es un Crédito MK de la clienta (lo emite
+// Medusa y se lo avisa por email y WhatsApp: lib/credito-faltante.ts). Si el
+// Medusa todavía no tiene esa ruta (deploy viejo), cae al voucher de promoción
+// de antes (un solo uso, con vencimiento e IVA incluido). La ruta conserva el
+// nombre "voucher" y los campos voucherCode / voucherValue de la sesión.
 export async function POST(req: NextRequest) {
   try {
     const authSession = await requireRole('admin', 'ecommerce');
@@ -44,8 +50,8 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Un voucher por pedido a la vez: dos toques (o dos personas) no crean dos.
-    return await withLock(`pedido:${orderId}`, 'Ya se está generando el voucher de este pedido. Esperá unos segundos y actualizá.', async () => {
+    // Una compensación por pedido a la vez: dos toques (o dos personas) no crean dos.
+    return await withLock(`pedido:${orderId}`, 'Ya se está generando el crédito de este pedido. Esperá unos segundos y actualizá.', async () => {
     // Obtener sesión (con items para poder armar el fulfillment con lo pickeado)
     const session = await findOrderSession(em, orderId, { populate: ['items'] });
     if (!session) {
@@ -56,7 +62,7 @@ export async function POST(req: NextRequest) {
     }
 
     // Cierra el cumplimiento COMPLETO en Medusa: lo pickeado + los faltantes.
-    // Los faltantes se compensan con el voucher (no se van a enviar) pero se
+    // Los faltantes se compensan con el crédito (no se van a enviar) pero se
     // registran como cumplidos para que el pedido quede "Cumplido" en Medusa y
     // pase a "Por enviar", en vez de quedar parcial para siempre. Se cumple el
     // REMANENTE contra lo ya cumplido (p. ej. el parcial de lo pickeado creado
@@ -80,7 +86,7 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // Idempotencia: si ya hay un voucher resuelto, no crear otra promoción.
+    // Idempotencia: si ya está resuelto, no crear otra compensación.
     // Pero igual aseguramos el fulfillment (puede haber quedado sin crear o fallado).
     if (session.faltanteResolution === 'voucher' || (session.voucherCode && session.voucherCode.length > 0)) {
       const fulfillment = await ensureFulfillment();
@@ -103,41 +109,50 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // Obtener datos del pedido para currency_code
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const orderData = await medusaRequest<{ order: any }>(
-      `/admin/orders/${orderId}?fields=currency_code,+shipping_address.*,+customer.*`
-    );
-    const order = orderData.order;
-    const currencyCode = order.currency_code || 'ars';
-
-    const voucherCode = generateVoucherCode(session.orderDisplayId || 0);
     const roundedValue = Math.round(value);
+    let code = '';
+    let tipo: 'credito' | 'promo' = 'credito';
+    let avisos: { email: AvisoCredito; whatsapp: AvisoCredito } | null = null;
+    let expiresAt: string | null = null;
+    let promotionId: string | null = null;
 
-    // Crear promoción (voucher) en Medusa v2 via Promotions API
-    // Un solo uso, con vencimiento y con el IVA incluido (ver lib/voucher.ts).
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const promoData = await medusaRequest<{ promotion: any }>('/admin/promotions', {
-      method: 'POST',
-      body: voucherPromotionBody({
-        code: voucherCode,
-        value: roundedValue,
-        currencyCode,
-        orderDisplayId: session.orderDisplayId || 0,
-      }),
-    });
+    const credito = await pedirCreditoFaltante(orderId, roundedValue);
+    if (credito.ok) {
+      code = credito.credito.code;
+      avisos = { email: credito.credito.email, whatsapp: credito.credito.whatsapp };
+      expiresAt = credito.credito.expires_at;
+    } else if (credito.sinRuta) {
+      // Medusa sin la ruta nueva: el voucher de promoción de antes.
+      tipo = 'promo';
+      code = generateVoucherCode(session.orderDisplayId || 0);
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const orderData = await medusaRequest<{ order: any }>(`/admin/orders/${orderId}?fields=currency_code`);
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const promoData = await medusaRequest<{ promotion: any }>('/admin/promotions', {
+        method: 'POST',
+        body: voucherPromotionBody({
+          code,
+          value: roundedValue,
+          currencyCode: orderData.order?.currency_code || 'ars',
+          orderDisplayId: session.orderDisplayId || 0,
+        }),
+      });
+      promotionId = promoData.promotion?.id ?? null;
+    } else {
+      return NextResponse.json({ success: false, error: credito.message }, { status: credito.status });
+    }
 
-    const promotion = promoData.promotion;
+    const etiqueta = tipo === 'credito' ? 'Crédito MK' : 'Voucher';
 
-    // Actualizar sesión con resolución voucher.
+    // Actualizar sesión con la resolución.
     // Los campos estructurados son la fuente de verdad; la nota humana se mantiene por compat.
-    session.voucherCode = voucherCode;
+    session.voucherCode = code;
     session.voucherValue = roundedValue;
     session.faltanteResolution = 'voucher';
     session.faltanteResolvedAt = new Date();
-    session.faltanteNotes = `Voucher: ${promotion.code} - Valor: $${roundedValue}${notes ? ` - ${notes}` : ''}`;
+    session.faltanteNotes = `${etiqueta}: ${code} - Valor: $${roundedValue}${notes ? ` - ${notes}` : ''}`;
 
-    // Cerrar el cumplimiento COMPLETO en Medusa (el faltante va por voucher).
+    // Cerrar el cumplimiento COMPLETO en Medusa (el faltante va por el crédito).
     const fulfillment = await ensureFulfillment();
     await em.flush();
 
@@ -148,36 +163,45 @@ export async function POST(req: NextRequest) {
       userId: actor.userId,
       orderId,
       orderDisplayId: session.orderDisplayId,
-      details: `Voucher creado: ${promotion.code} por $${roundedValue}${fulfillment.created ? ' - Fulfillment creado' : ''}`,
+      details: `${etiqueta} creado: ${code} por $${roundedValue}${fulfillment.created ? ' - Fulfillment creado' : ''}${avisos ? ` - WhatsApp: ${avisos.whatsapp.estado}, email: ${avisos.email.estado}` : ''}`,
       metadata: {
         resolution: 'voucher',
-        promotionId: promotion.id,
-        promotionCode: promotion.code,
+        tipo,
+        promotionId,
+        promotionCode: code,
         promotionValue: roundedValue,
+        ...(avisos ? { whatsapp: avisos.whatsapp.estado, email: avisos.email.estado } : {}),
         fulfillmentCreated: fulfillment.created,
         ...(fulfillment.error ? { fulfillmentError: fulfillment.error } : {}),
         notes,
       },
     });
 
-    // Armar datos para WhatsApp
-    const customerName = order.shipping_address?.first_name || order.customer?.first_name || '';
-    const phone = order.shipping_address?.phone || '';
+    // Datos para mandarlo a mano si el WhatsApp del bot no salió.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const orderData = await medusaRequest<{ order: any }>(
+      `/admin/orders/${orderId}?fields=+shipping_address.*,+customer.*`
+    ).catch(() => null);
+    const order = orderData?.order;
+    const customerName = order?.shipping_address?.first_name || order?.customer?.first_name || '';
+    const phone = order?.shipping_address?.phone || '';
 
-    // Mantener misma estructura de respuesta para el frontend
     return NextResponse.json({
       success: true,
+      tipo,
       giftCard: {
-        id: promotion.id,
-        code: promotion.code,
+        id: promotionId || code,
+        code,
         value: roundedValue,
         balance: roundedValue,
       },
+      expiresAt,
+      avisos,
       customer: {
         name: customerName,
         phone,
       },
-      voucherCode,
+      voucherCode: code,
       voucherValue: roundedValue,
       orderDisplayId: session.orderDisplayId,
       fulfillmentCreated: fulfillment.created,

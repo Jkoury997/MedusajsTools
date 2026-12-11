@@ -47,7 +47,9 @@ npm run dev
 - `src/proxy.ts` — auth (Next 16 renombró `middleware.ts` a `proxy.ts`): la `STATS_API_KEY` solo autoriza GET; las mutaciones requieren sesión; CORS por allowlist.
 - `src/lib/shipping.ts` — tipo de envío por el `type.code` de la opción de Medusa y, si no se conoce, por el nombre.
 - `src/lib/lock.ts` — candado de Postgres (cerrar ola, generar voucher): dos toques no hacen la acción dos veces.
-- `src/lib/voucher.ts` — vouchers por faltante: un solo uso, vencen a los 180 días, IVA incluido.
+- `src/lib/credito-faltante.ts` — pide a Medusa el Crédito MK por un faltante (Medusa lo avisa por email y WhatsApp).
+- `src/lib/credito-mensaje.ts` — el mensaje de WhatsApp para mandar el crédito a mano si el bot no pudo.
+- `src/lib/voucher.ts` — vouchers por faltante (respaldo si Medusa no tiene la ruta del crédito): un solo uso, vencen a los 180 días, IVA incluido.
 - `src/lib/rate-limit.ts` — límite de PIN fallidos guardado en `audit_logs` (anda con varias instancias de Vercel).
 - `src/components/ui/*` — design system (Button, Card, Badge, Input/PinInput, Alert, Spinner, Modal/ConfirmDialog, Tabs, AuthCard).
 

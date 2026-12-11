@@ -167,7 +167,7 @@ export default function DespachoPage() {
 
         {/* ---------- POR ENVIAR ---------- */}
         {tab === 'por-enviar' && (orders || []).map((o) => {
-          const voucher = o.session?.voucherCode ? `Voucher${o.session.voucherValue ? ` ${formatPrice(o.session.voucherValue)}` : ''}` : null;
+          const voucher = o.session?.voucherCode ? `${o.session.voucherCode.startsWith('VOUCHER-') ? 'Voucher' : 'Crédito MK'}${o.session.voucherValue ? ` ${formatPrice(o.session.voucherValue)}` : ''}` : null;
           return (
             <div key={o.id} className="card pad0">
               <div className="lrow between" style={{ paddingBottom: 0 }}>
